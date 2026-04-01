@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="STL to PNG Renderer – Convert 3D STL models to high-quality PNG images with adjustable camera angles, materials, and lighting.">
+    <title>STL Studio – 3D Model Renderer</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+    <!-- Ambient background blobs -->
+    <div class="bg-blob blob-1"></div>
+    <div class="bg-blob blob-2"></div>
+    <div class="bg-blob blob-3"></div>
+
+    <header id="app-header">
+        <div class="logo">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="url(#grad)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <defs><linearGradient id="grad" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" style="stop-color:#a78bfa"/><stop offset="100%" style="stop-color:#f472b6"/></linearGradient></defs>
+                <path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/>
+            </svg>
+            <span>STL Studio</span>
+        </div>
+        <div class="header-badge">3D → PNG</div>
+    </header>
+
+    <main id="app-main">
+        <!-- ====== LEFT PANEL – Controls ====== -->
+        <aside id="panel-left" class="glass-panel">
+            <h2 class="panel-title">
+                <span class="panel-icon">⚙️</span> Render Settings
+            </h2>
+
+            <!-- STL File Picker -->
+            <div class="control-group">
+                <label for="stl-select">STL Model</label>
+                <div class="custom-select-wrapper">
+                    <select id="stl-select"></select>
+                </div>
+            </div>
+
+            <!-- Material -->
+            <div class="control-group">
+                <label for="material-select">Material</label>
+                <div class="custom-select-wrapper">
+                    <select id="material-select"></select>
+                </div>
+            </div>
+
+            <!-- Preset Views -->
+            <div class="control-group">
+                <label>Quick Views</label>
+                <div id="preset-grid" class="preset-grid"></div>
+            </div>
+
+            <!-- Angle Slider -->
+            <div class="control-group">
+                <label for="angle-slider">
+                    Rotation <span class="slider-value" id="angle-value">45°</span>
+                </label>
+                <input type="range" id="angle-slider" min="0" max="360" value="45" step="1">
+            </div>
+
+            <!-- Pitch Slider -->
+            <div class="control-group">
+                <label for="pitch-slider">
+                    Pitch <span class="slider-value" id="pitch-value">30°</span>
+                </label>
+                <input type="range" id="pitch-slider" min="-90" max="90" value="30" step="1">
+            </div>
+
+            <!-- Resolution -->
+            <div class="control-group">
+                <label for="res-select">Resolution</label>
+                <div class="custom-select-wrapper">
+                    <select id="res-select">
+                        <option value="512">512 × 512</option>
+                        <option value="1024" selected>1024 × 1024</option>
+                        <option value="2048">2048 × 2048</option>
+                    </select>
+                </div>
+            </div>
+
+            <!-- Render Button -->
+            <button id="render-btn" class="btn-primary">
+                <span class="btn-icon">🎨</span> Render Image
+            </button>
+
+            <!-- Download Button (hidden until render) -->
+            <button id="download-btn" class="btn-secondary" style="display:none;">
+                <span class="btn-icon">⬇️</span> Download PNG
+            </button>
+        </aside>
+
+        <!-- ====== CENTER – Rendered Preview ====== -->
+        <section id="panel-center">
+            <div id="render-viewport" class="glass-panel viewport">
+                <!-- Placeholder state -->
+                <div id="placeholder" class="placeholder-state">
+                    <div class="placeholder-icon">
+                        <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+                    </div>
+                    <p>Select an STL model and click <strong>Render</strong></p>
+                </div>
+                <!-- Loading spinner -->
+                <div id="loading-overlay" class="loading-overlay" style="display:none;">
+                    <div class="spinner"></div>
+                    <p>Rendering…</p>
+                </div>
+                <!-- Rendered image -->
+                <img id="rendered-image" class="rendered-image" alt="Rendered STL" style="display:none;">
+            </div>
+            <div id="render-info" class="render-info"></div>
+        </section>
+
+        <!-- ====== RIGHT PANEL – Image Upload ====== -->
+        <aside id="panel-right" class="glass-panel">
+            <h2 class="panel-title">
+                <span class="panel-icon">🖼️</span> Reference Images
+            </h2>
+
+            <div id="upload-zone" class="upload-zone">
+                <input type="file" id="upload-input" accept="image/*" multiple hidden>
+                <div class="upload-prompt">
+                    <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>
+                    </svg>
+                    <p>Drop images here or <span class="upload-link">browse</span></p>
+                    <small>PNG, JPG, WebP up to 10 MB</small>
+                </div>
+            </div>
+
+            <div id="uploaded-gallery" class="uploaded-gallery"></div>
+        </aside>
+    </main>
+
+    <script src="/static/app.js"></script>
+</body>
+</html>

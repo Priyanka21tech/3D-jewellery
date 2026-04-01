@@ -1,0 +1,8 @@
+trimesh
+matplotlib
+google-genai
+pillow
+numpy-stl
+pyrender
+PyOpenGL
+opencv-python
