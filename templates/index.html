@@ -92,6 +92,22 @@
             <button id="download-btn" class="btn-secondary" style="display:none;">
                 <span class="btn-icon">⬇️</span> Download PNG
             </button>
+
+            <!-- Divider -->
+            <div class="panel-divider"></div>
+
+            <!-- Open Image from Device -->
+            <div class="control-group">
+                <label>Or load your own image</label>
+                <input type="file" id="open-image-input" accept="image/*" hidden>
+                <button id="open-image-btn" class="btn-open-image">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/>
+                    </svg>
+                    <span>Open Image</span>
+                </button>
+                <div id="open-image-name" class="open-image-name" style="display:none;"></div>
+            </div>
         </aside>
 
         <!-- ====== CENTER – Rendered Preview ====== -->
@@ -109,7 +125,7 @@
                     <div class="spinner"></div>
                     <p>Rendering…</p>
                 </div>
-                <!-- Rendered image + segmentation overlay -->
+                <!-- Rendered image + draw overlay -->
                 <div id="canvas-wrapper" style="display:none; position:relative;">
                     <canvas id="rendered-canvas" class="rendered-image"></canvas>
                     <canvas id="overlay-canvas" class="rendered-image" style="position:absolute;top:0;left:0;"></canvas>
@@ -118,28 +134,110 @@
                 <div id="segment-loader" class="segment-loader">
                     <div class="segment-loader-bar"></div>
                 </div>
+                <!-- Draw mode indicator -->
+                <!-- Draw mode indicator with outline color picker -->
+                <div id="draw-mode-badge" class="draw-mode-badge">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                        <circle cx="12" cy="12" r="10"/>
+                    </svg>
+                    <span>Draw around area to edit</span>
+                    <div class="outline-color-picker">
+                        <label for="outline-color-input" title="Outline color">🖊️</label>
+                        <input type="color" id="outline-color-input" value="#ff0000" title="Change outline color">
+                    </div>
+                </div>
             </div>
             <div id="render-info" class="render-info"></div>
         </section>
 
-        <!-- ====== RIGHT PANEL – Image Upload ====== -->
+        <!-- ====== RIGHT PANEL – Edit Options + Uploads ====== -->
         <aside id="panel-right" class="glass-panel">
-            <h2 class="panel-title">
-                <span class="panel-icon">🖼️</span> Reference Images
-            </h2>
+            <!-- Edit Panel (hidden until selection) -->
+            <div id="edit-panel" class="edit-panel" style="display:none;">
+                <h2 class="panel-title">
+                    <span class="panel-icon">✏️</span> Edit Selection
+                </h2>
 
-            <div id="upload-zone" class="upload-zone">
-                <input type="file" id="upload-input" accept="image/*" multiple hidden>
-                <div class="upload-prompt">
-                    <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>
-                    </svg>
-                    <p>Drop images here or <span class="upload-link">browse</span></p>
-                    <small>PNG, JPG, WebP up to 10 MB</small>
+                <!-- Selection Preview -->
+                <div id="selection-preview" class="selection-preview">
+                    <canvas id="preview-canvas"></canvas>
+                    <div class="selection-label" id="selection-label">Selected Region</div>
+                </div>
+
+                <!-- Color Change Section -->
+                <div class="edit-section">
+                    <h3 class="edit-section-title">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                            <circle cx="13.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="15.5" r="2.5"/><circle cx="8.5" cy="15.5" r="2.5"/>
+                        </svg>
+                        Change Color
+                    </h3>
+
+                    <!-- Preset Colors -->
+                    <div class="color-presets" id="color-presets">
+                        <button class="color-swatch" data-color="#C0392B" data-name="Red" style="--swatch:#C0392B;" title="Red"></button>
+                        <button class="color-swatch" data-color="#2980B9" data-name="Blue" style="--swatch:#2980B9;" title="Blue"></button>
+                        <button class="color-swatch" data-color="#27AE60" data-name="Green" style="--swatch:#27AE60;" title="Green"></button>
+                        <button class="color-swatch" data-color="#F39C12" data-name="Gold" style="--swatch:#F39C12;" title="Gold"></button>
+                        <button class="color-swatch" data-color="#8E44AD" data-name="Purple" style="--swatch:#8E44AD;" title="Purple"></button>
+                        <button class="color-swatch" data-color="#E74C3C" data-name="Coral" style="--swatch:#E74C3C;" title="Coral"></button>
+                        <button class="color-swatch" data-color="#1ABC9C" data-name="Teal" style="--swatch:#1ABC9C;" title="Teal"></button>
+                        <button class="color-swatch" data-color="#F1C40F" data-name="Yellow" style="--swatch:#F1C40F;" title="Yellow"></button>
+                        <button class="color-swatch" data-color="#2C3E50" data-name="Dark Navy" style="--swatch:#2C3E50;" title="Dark Navy"></button>
+                        <button class="color-swatch" data-color="#ECF0F1" data-name="White" style="--swatch:#ECF0F1;" title="White"></button>
+                        <button class="color-swatch" data-color="#E67E22" data-name="Orange" style="--swatch:#E67E22;" title="Orange"></button>
+                        <button class="color-swatch" data-color="#D4A574" data-name="Bronze" style="--swatch:#D4A574;" title="Bronze"></button>
+                    </div>
+
+                    <!-- Custom Color Picker -->
+                    <div class="custom-color-row">
+                        <label for="custom-color-input">Custom</label>
+                        <div class="color-picker-wrapper">
+                            <input type="color" id="custom-color-input" value="#a78bfa">
+                            <span class="color-hex" id="color-hex-label">#a78bfa</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Action Buttons -->
+                <div class="edit-actions">
+                    <button id="apply-edit-btn" class="btn-primary" disabled>
+                        <span class="btn-icon">✨</span> Apply with AI
+                    </button>
+                    <button id="clear-selection-btn" class="btn-secondary">
+                        <span class="btn-icon">🗑️</span> Clear Selection
+                    </button>
+                </div>
+
+                <!-- AI Processing overlay -->
+                <div id="ai-processing" class="ai-processing" style="display:none;">
+                    <div class="ai-processing-inner">
+                        <div class="spinner"></div>
+                        <p>AI is editing your image…</p>
+                        <small>This may take a few seconds</small>
+                    </div>
                 </div>
             </div>
 
-            <div id="uploaded-gallery" class="uploaded-gallery"></div>
+            <!-- Reference Images (always visible) -->
+            <div id="reference-section">
+                <h2 class="panel-title">
+                    <span class="panel-icon">🖼️</span> Reference Images
+                </h2>
+
+                <div id="upload-zone" class="upload-zone">
+                    <input type="file" id="upload-input" accept="image/*" multiple hidden>
+                    <div class="upload-prompt">
+                        <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>
+                        </svg>
+                        <p>Drop images here or <span class="upload-link">browse</span></p>
+                        <small>PNG, JPG, WebP up to 10 MB</small>
+                    </div>
+                </div>
+
+                <div id="uploaded-gallery" class="uploaded-gallery"></div>
+            </div>
         </aside>
     </main>
 

@@ -109,7 +109,6 @@ def render_stl(stl_path, angle_deg=45, pitch_deg=30, material_name="Default Gray
     pose = get_camera_pose(angle_deg, pitch_deg, center, distance)
     scene.add(camera, pose=pose)
 
-    # Lighting rig
     key = pyrender.DirectionalLight(color=[1.0, 1.0, 1.0], intensity=15.0)
     fill = pyrender.DirectionalLight(color=[1.0, 1.0, 1.0], intensity=8.0)
     scene.add(key, pose=pose)
@@ -162,7 +161,6 @@ def api_render():
     material = data.get("material", "Default Gray")
     resolution = int(data.get("resolution", 1024))
 
-    # Validate against actual directory listing (secure_filename mangles spaces)
     available = [f for f in os.listdir(IMAGES_DIR) if os.path.splitext(f)[1].lower() in ALLOWED_STL]
     if stl_file not in available:
         return jsonify({"error": "STL file not found"}), 404
@@ -199,7 +197,6 @@ def serve_upload(filename):
     return send_from_directory(UPLOAD_DIR, filename)
 
 
-# Preset views
 PRESET_VIEWS = {
     "front":       {"angle": 0,   "pitch": 0},
     "back":        {"angle": 180, "pitch": 0},
@@ -235,7 +232,6 @@ def api_segment():
 
     image_bytes = base64.b64decode(image_b64)
 
-    # Decode image with OpenCV
     nparr = np.frombuffer(image_bytes, np.uint8)
     img = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
     if img is None:
@@ -247,62 +243,45 @@ def api_segment():
     px = max(0, min(px, w - 1))
     py = max(0, min(py, h - 1))
 
-    # Check if click is on background (near-white)
     pixel = img[py, px]
     if all(int(c) > 240 for c in pixel):
         return jsonify({"part_name": "background", "polygon": []})
 
-    # --- Strategy 1: Edge-based flood fill ---
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
     best_contour = None
 
-    # Try multiple Canny thresholds: fine edges first, then coarser
     for low, high, dilate_iter in [(60, 180, 1), (40, 120, 1), (25, 80, 2), (15, 50, 2)]:
         edges = cv2.Canny(gray, low, high)
-
-        # Dilate edges to close small gaps
         kernel = np.ones((3, 3), np.uint8)
         edges = cv2.dilate(edges, kernel, iterations=dilate_iter)
-
-        # Invert so regions are white, edges are black barriers
         regions = cv2.bitwise_not(edges)
-
-        # Flood fill from click point
         ff_mask = np.zeros((h + 2, w + 2), np.uint8)
         cv2.floodFill(regions, ff_mask, (px, py), 128,
                       flags=cv2.FLOODFILL_MASK_ONLY)
-
         filled = ff_mask[1:-1, 1:-1]
         area = np.sum(filled > 0)
-
-        # Good result: region is between 0.3% and 45% of image
         if 0.003 * (h * w) < area < 0.45 * (h * w):
-            # Morphological cleanup
             k_clean = np.ones((5, 5), np.uint8)
             filled_clean = cv2.morphologyEx(filled, cv2.MORPH_CLOSE, k_clean)
             filled_clean = cv2.morphologyEx(filled_clean, cv2.MORPH_OPEN,
                                             np.ones((3, 3), np.uint8))
-
             contours, _ = cv2.findContours(filled_clean, cv2.RETR_EXTERNAL,
                                            cv2.CHAIN_APPROX_SIMPLE)
             if contours:
                 best_contour = max(contours, key=cv2.contourArea)
                 break
 
-    # --- Strategy 2: Color-based flood fill (fallback) ---
     if best_contour is None:
         lab = cv2.cvtColor(img, cv2.COLOR_BGR2LAB)
         ff_mask2 = np.zeros((h + 2, w + 2), np.uint8)
         cv2.floodFill(lab, ff_mask2, (px, py), 255,
                       loDiff=(20, 20, 20), upDiff=(20, 20, 20),
                       flags=cv2.FLOODFILL_MASK_ONLY | cv2.FLOODFILL_FIXED_RANGE)
-
         filled2 = ff_mask2[1:-1, 1:-1]
         k_clean = np.ones((5, 5), np.uint8)
         filled2 = cv2.morphologyEx(filled2, cv2.MORPH_CLOSE, k_clean)
         filled2 = cv2.morphologyEx(filled2, cv2.MORPH_OPEN,
                                    np.ones((3, 3), np.uint8))
-
         contours2, _ = cv2.findContours(filled2, cv2.RETR_EXTERNAL,
                                         cv2.CHAIN_APPROX_SIMPLE)
         if contours2:
@@ -311,12 +290,10 @@ def api_segment():
     if best_contour is None:
         return jsonify({"part_name": "unknown", "polygon": []})
 
-    # Simplify contour to reduce points while keeping accuracy
     perimeter = cv2.arcLength(best_contour, True)
-    epsilon = 0.003 * perimeter  # Very tight approximation
+    epsilon = 0.003 * perimeter
     approx = cv2.approxPolyDP(best_contour, epsilon, True)
 
-    # Convert to [y, x] on 0-1000 scale
     polygon = []
     for pt in approx:
         x_pt, y_pt = pt[0]
@@ -327,7 +304,6 @@ def api_segment():
     if len(polygon) < 3:
         return jsonify({"part_name": "unknown", "polygon": []})
 
-    # --- Name the part with Gemini (fast, text-only task) ---
     part_name = "selected part"
     if GEMINI_API_KEY:
         norm_cx = round((px / w) * 1000)
@@ -355,6 +331,92 @@ def api_segment():
             print(f"[SEGMENT] Naming error (non-fatal): {e}")
 
     return jsonify({"part_name": part_name, "polygon": polygon})
+
+
+# ---------- AI Region Editing (Single Image) ----------
+
+@app.route("/api/edit-region", methods=["POST"])
+def api_edit_region():
+    """
+    Receive ONE image (original with drawn outline) + target color.
+    Ask Gemini to count objects inside the outline and recolor only those.
+    """
+    data = request.json or {}
+    image_b64     = data.get("image_base64", "")
+    target_hex    = data.get("target_color_hex", "")
+    target_name   = data.get("target_color_name", target_hex)
+    outline_color = data.get("outline_color", "#ff0000")
+
+    if not image_b64 or not target_hex:
+        return jsonify({"error": "Missing required fields"}), 400
+
+    if not GEMINI_API_KEY:
+        return jsonify({"error": "GEMINI_API_KEY not configured"}), 500
+
+    # Strip data-URL prefix
+    if "," in image_b64:
+        image_b64 = image_b64.split(",", 1)[1]
+
+    image_bytes = base64.b64decode(image_b64)
+
+    edit_prompt = (
+        f"Look at this image carefully. There is a hand-drawn outline/circle "
+        f"drawn in {outline_color} color on the image.\n\n"
+        "STEP 1 — IDENTIFY: Look at the specific object or design pattern located "
+        "INSIDE the drawn outline. Understand its shape, texture, and characteristics.\n\n"
+        f"STEP 2 — RECOLOR ALL SIMILAR DESIGNS: Find ALL objects or patterns in the ENTIRE image "
+        f"that match the design of the one inside the outline. Change the color of ALL these "
+        f"matching elements to {target_name} (hex: {target_hex}). Don't just apply it to the one inside the outline; apply it to EVERY similar element across the whole image.\n\n"
+        "STEP 3 — CLEAN UP: Remove the drawn outline from the output image. "
+        "The outline was only a marker to show you which element to target and should not appear in the result.\n\n"
+        "RULES:\n"
+        "- Keep all shading, highlights, shadows, reflections, and surface texture for the recolored elements.\n"
+        "- Only shift the base color/hue to the target color.\n"
+        "- Leave elements that are NOT similar to the outlined one EXACTLY the same.\n"
+        "- Do NOT add any text, watermarks, labels, or borders.\n"
+        "- Maintain original resolution, aspect ratio, and composition.\n"
+        "- The result must look photorealistic and professional."
+    )
+
+    try:
+        client = genai.Client(api_key=GEMINI_API_KEY)
+
+        response = client.models.generate_content(
+            model="gemini-3.1-flash-image-preview",
+            contents=[
+                types.Part.from_bytes(data=image_bytes, mime_type="image/png"),
+                edit_prompt,
+            ],
+            config=types.GenerateContentConfig(
+                response_modalities=["TEXT", "IMAGE"],
+            ),
+        )
+
+        edited_image_b64 = None
+        if response.candidates:
+            for part in response.candidates[0].content.parts:
+                if part.inline_data and part.inline_data.mime_type.startswith("image/"):
+                    img_bytes = part.inline_data.data
+                    edited_image_b64 = base64.b64encode(img_bytes).decode()
+                    break
+
+        if edited_image_b64:
+            return jsonify({
+                "edited_image": f"data:image/png;base64,{edited_image_b64}"
+            })
+        else:
+            text_response = ""
+            if response.candidates:
+                for part in response.candidates[0].content.parts:
+                    if part.text:
+                        text_response += part.text
+            return jsonify({
+                "error": f"AI did not return an edited image. Response: {text_response[:300]}"
+            }), 500
+
+    except Exception as e:
+        print(f"[EDIT-REGION] Error: {e}")
+        return jsonify({"error": str(e)}), 500
 
 
 if __name__ == "__main__":

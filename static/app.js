@@ -1,5 +1,6 @@
 /**
  * STL Studio – Frontend Application Logic
+ * Features: Render STL, Draw-to-select region, AI color editing
  */
 
 document.addEventListener("DOMContentLoaded", () => {
@@ -25,8 +26,29 @@ document.addEventListener("DOMContentLoaded", () => {
     const uploadZone     = document.getElementById("upload-zone");
     const uploadInput    = document.getElementById("upload-input");
     const gallery        = document.getElementById("uploaded-gallery");
+    const segmentLoader  = document.getElementById("segment-loader");
+    const drawModeBadge  = document.getElementById("draw-mode-badge");
+
+    // Edit panel refs
+    const editPanel        = document.getElementById("edit-panel");
+    const previewCanvas    = document.getElementById("preview-canvas");
+    const previewCtx       = previewCanvas.getContext("2d");
+    const selectionLabel   = document.getElementById("selection-label");
+    const colorPresets     = document.getElementById("color-presets");
+    const customColorInput = document.getElementById("custom-color-input");
+    const colorHexLabel    = document.getElementById("color-hex-label");
+    const applyEditBtn     = document.getElementById("apply-edit-btn");
+    const clearSelectionBtn= document.getElementById("clear-selection-btn");
+    const aiProcessing     = document.getElementById("ai-processing");
 
     let currentImageData = null;
+    let selectedColor = null;
+
+    // --- Drawing state ---
+    let isDrawing = false;
+    let drawPoints = [];
+    let drawingPath = null;
+    let hasSelection = false;
 
     // --- Init: Load Data ---
     async function init() {
@@ -36,7 +58,6 @@ document.addEventListener("DOMContentLoaded", () => {
             fetch("/api/presets").then(r => r.json()),
         ]);
 
-        // Populate STL dropdown
         stlFiles.forEach(f => {
             const opt = document.createElement("option");
             opt.value = f;
@@ -44,7 +65,6 @@ document.addEventListener("DOMContentLoaded", () => {
             stlSelect.appendChild(opt);
         });
 
-        // Populate material dropdown
         materials.forEach(m => {
             const opt = document.createElement("option");
             opt.value = m;
@@ -52,7 +72,6 @@ document.addEventListener("DOMContentLoaded", () => {
             materialSelect.appendChild(opt);
         });
 
-        // Populate preset view buttons
         Object.entries(presets).forEach(([name, { angle, pitch }]) => {
             const btn = document.createElement("button");
             btn.className = "preset-btn";
@@ -64,7 +83,6 @@ document.addEventListener("DOMContentLoaded", () => {
                 pitchSlider.value = pitch;
                 angleValue.textContent = `${angle}°`;
                 pitchValue.textContent = `${pitch}°`;
-                // Highlight active
                 presetGrid.querySelectorAll(".preset-btn").forEach(b => b.classList.remove("active"));
                 btn.classList.add("active");
             });
@@ -98,6 +116,7 @@ document.addEventListener("DOMContentLoaded", () => {
         downloadBtn.style.display = "none";
         overlayCtx.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height);
         canvasWrapper.style.display = "none";
+        clearSelection();
 
         const startTime = performance.now();
 
@@ -119,7 +138,6 @@ document.addEventListener("DOMContentLoaded", () => {
 
             currentImageData = data.image;
 
-            // Draw onto canvas
             const img = new Image();
             img.onload = () => {
                 renderCanvas.width  = img.naturalWidth;
@@ -129,6 +147,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 renderCtx.drawImage(img, 0, 0);
                 canvasWrapper.style.display = "block";
                 canvasWrapper.style.animation = "fadeInScale 0.5s ease-out";
+                drawModeBadge.classList.add("visible");
             };
             img.src = data.image;
 
@@ -151,12 +170,12 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!currentImageData) return;
         const a = document.createElement("a");
         a.href = currentImageData;
-        const stlName = stlSelect.value.replace(/\.[^.]+$/, "");
-        a.download = `${stlName}_${angleSlider.value}deg_${pitchSlider.value}pitch.png`;
+        const stlName = stlSelect.value ? stlSelect.value.replace(/\.[^.]+$/, "") : "edited_image";
+        a.download = `${stlName}_${Date.now()}.png`;
         a.click();
     });
 
-    // --- Upload ---
+    // --- Reference Image Upload ---
     uploadZone.addEventListener("click", () => uploadInput.click());
     uploadZone.addEventListener("dragover", (e) => { e.preventDefault(); uploadZone.classList.add("drag-over"); });
     uploadZone.addEventListener("dragleave", () => uploadZone.classList.remove("drag-over"));
@@ -200,183 +219,385 @@ document.addEventListener("DOMContentLoaded", () => {
         gallery.appendChild(card);
     }
 
-    // --- Segment on click ---
-    let segmentLabel = null;
-    let isSegmenting = false;
-    let pulseAnimId = null;
-    const segmentLoader = document.getElementById("segment-loader");
 
-    // Animated pulsing ring at the click point while waiting
-    function startPulseAnim(cx, cy) {
-        let frame = 0;
-        function animate() {
-            frame++;
-            const r = 10 + Math.sin(frame * 0.08) * 6;
-            const alpha = 0.5 + Math.sin(frame * 0.1) * 0.3;
-            overlayCtx.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height);
-            // Outer pulsing ring
-            overlayCtx.beginPath();
-            overlayCtx.arc(cx, cy, r + 6, 0, Math.PI * 2);
-            overlayCtx.strokeStyle = `rgba(167,139,250,${alpha * 0.4})`;
-            overlayCtx.lineWidth = 2;
-            overlayCtx.stroke();
-            // Inner dot
-            overlayCtx.beginPath();
-            overlayCtx.arc(cx, cy, 5, 0, Math.PI * 2);
-            overlayCtx.fillStyle = `rgba(167,139,250,${alpha})`;
-            overlayCtx.fill();
-            // Crosshair lines
-            const len = 14;
-            overlayCtx.strokeStyle = `rgba(167,139,250,${alpha * 0.6})`;
-            overlayCtx.lineWidth = 1;
-            overlayCtx.beginPath();
-            overlayCtx.moveTo(cx - len, cy); overlayCtx.lineTo(cx - 8, cy);
-            overlayCtx.moveTo(cx + 8, cy);   overlayCtx.lineTo(cx + len, cy);
-            overlayCtx.moveTo(cx, cy - len); overlayCtx.lineTo(cx, cy - 8);
-            overlayCtx.moveTo(cx, cy + 8);   overlayCtx.lineTo(cx, cy + len);
-            overlayCtx.stroke();
-            pulseAnimId = requestAnimationFrame(animate);
-        }
-        animate();
-    }
+    // ===================================================================
+    //  OPEN IMAGE — Load any image from device into the center viewport
+    // ===================================================================
 
-    function stopPulseAnim() {
-        if (pulseAnimId) { cancelAnimationFrame(pulseAnimId); pulseAnimId = null; }
-    }
+    const openImageBtn   = document.getElementById("open-image-btn");
+    const openImageInput = document.getElementById("open-image-input");
+    const openImageName  = document.getElementById("open-image-name");
 
-    overlayCanvas.addEventListener("click", async (e) => {
-        if (!currentImageData || isSegmenting) return;
+    openImageBtn.addEventListener("click", () => openImageInput.click());
 
+    openImageInput.addEventListener("change", () => {
+        const file = openImageInput.files[0];
+        if (!file) return;
+
+        const reader = new FileReader();
+        reader.onload = (e) => {
+            const dataUrl = e.target.result;
+            clearSelection();
+
+            const img = new Image();
+            img.onload = () => {
+                renderCanvas.width  = img.naturalWidth;
+                renderCanvas.height = img.naturalHeight;
+                overlayCanvas.width  = img.naturalWidth;
+                overlayCanvas.height = img.naturalHeight;
+                renderCtx.drawImage(img, 0, 0);
+
+                currentImageData = dataUrl;
+
+                placeholder.style.display = "none";
+                canvasWrapper.style.display = "block";
+                canvasWrapper.style.animation = "fadeInScale 0.5s ease-out";
+                downloadBtn.style.display = "flex";
+                drawModeBadge.classList.add("visible");
+
+                renderInfo.textContent = `Loaded: ${file.name} · ${img.naturalWidth}×${img.naturalHeight}`;
+            };
+            img.src = dataUrl;
+
+            openImageName.textContent = `📷 ${file.name}`;
+            openImageName.style.display = "block";
+        };
+        reader.readAsDataURL(file);
+        openImageInput.value = "";
+    });
+
+
+    // ===================================================================
+    //  DRAW-TO-SELECT: Free-draw a circle/outline around a region
+    // ===================================================================
+
+    const outlineColorInput = document.getElementById("outline-color-input");
+    let outlineColor = outlineColorInput.value;
+
+    outlineColorInput.addEventListener("input", () => {
+        outlineColor = outlineColorInput.value;
+    });
+    outlineColorInput.addEventListener("click", (e) => e.stopPropagation());
+
+    function getCanvasCoords(e) {
         const rect = overlayCanvas.getBoundingClientRect();
-        const scaleX = overlayCanvas.width  / rect.width;
+        const scaleX = overlayCanvas.width / rect.width;
         const scaleY = overlayCanvas.height / rect.height;
-        const clickX = (e.clientX - rect.left) * scaleX;
-        const clickY = (e.clientY - rect.top)  * scaleY;
+        return {
+            x: (e.clientX - rect.left) * scaleX,
+            y: (e.clientY - rect.top) * scaleY,
+        };
+    }
 
-        isSegmenting = true;
-        overlayCanvas.style.cursor = "wait";
+    overlayCanvas.addEventListener("mousedown", (e) => {
+        if (!currentImageData || hasSelection) return;
+        e.preventDefault();
+        isDrawing = true;
+        drawPoints = [];
+        const pt = getCanvasCoords(e);
+        drawPoints.push(pt);
+        overlayCtx.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height);
+    });
 
-        // Show loading bar + animated pulse at click point
-        segmentLoader.classList.add("active");
-        renderInfo.textContent = "Identifying part…";
-        startPulseAnim(clickX, clickY);
+    overlayCanvas.addEventListener("mousemove", (e) => {
+        if (!isDrawing) return;
+        const pt = getCanvasCoords(e);
+        drawPoints.push(pt);
+        drawLiveStroke();
+    });
 
-        try {
-            const res = await fetch("/api/segment", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                    image_base64: currentImageData,
-                    click_x: clickX,
-                    click_y: clickY,
-                    image_width:  overlayCanvas.width,
-                    image_height: overlayCanvas.height,
-                }),
-            });
-            const data = await res.json();
-
-            stopPulseAnim();
-
-            if (data.error) {
-                overlayCtx.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height);
-                renderInfo.textContent = `Segment error: ${data.error}`;
-                return;
-            }
-            if (data.part_name === "background" || !data.polygon || data.polygon.length < 3) {
-                overlayCtx.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height);
-                renderInfo.textContent = "No part detected at that location.";
-                return;
-            }
-
-            segmentLabel = data.part_name;
-            drawOverlay(data.polygon);
-            renderInfo.textContent = `Selected: ${data.part_name}`;
-        } catch (err) {
-            stopPulseAnim();
+    overlayCanvas.addEventListener("mouseup", () => {
+        if (!isDrawing) return;
+        isDrawing = false;
+        if (drawPoints.length < 10) {
             overlayCtx.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height);
-            renderInfo.textContent = `Segment error: ${err.message}`;
-        } finally {
-            isSegmenting = false;
-            overlayCanvas.style.cursor = "crosshair";
-            segmentLoader.classList.remove("active");
+            drawPoints = [];
+            return;
+        }
+        finalizeSelection();
+    });
+
+    overlayCanvas.addEventListener("mouseleave", () => {
+        if (isDrawing) {
+            isDrawing = false;
+            if (drawPoints.length >= 10) {
+                finalizeSelection();
+            } else {
+                overlayCtx.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height);
+                drawPoints = [];
+            }
         }
     });
 
-    function drawOverlay(polygon) {
+    /** Convert hex color to rgba string */
+    function hexToRgba(hex, alpha) {
+        const r = parseInt(hex.slice(1, 3), 16);
+        const g = parseInt(hex.slice(3, 5), 16);
+        const b = parseInt(hex.slice(5, 7), 16);
+        return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+    }
+
+    /** Draw live freehand stroke while user is drawing */
+    function drawLiveStroke() {
         overlayCtx.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height);
-        const w = overlayCanvas.width;
-        const h = overlayCanvas.height;
+        if (drawPoints.length < 2) return;
 
-        // Convert polygon points from [y,x] 0-1000 scale to canvas pixels
-        const pts = polygon.map(([py, px]) => ({
-            x: (px / 1000) * w,
-            y: (py / 1000) * h,
-        }));
-
-        if (pts.length < 3) return;
-
-        // Draw smooth closed path using quadratic curves through midpoints
+        overlayCtx.save();
         overlayCtx.beginPath();
-        const first = pts[0];
-        const second = pts[1];
-        overlayCtx.moveTo((first.x + second.x) / 2, (first.y + second.y) / 2);
-        for (let i = 1; i < pts.length; i++) {
-            const curr = pts[i];
-            const next = pts[(i + 1) % pts.length];
-            const mx = (curr.x + next.x) / 2;
-            const my = (curr.y + next.y) / 2;
-            overlayCtx.quadraticCurveTo(curr.x, curr.y, mx, my);
+        overlayCtx.moveTo(drawPoints[0].x, drawPoints[0].y);
+        for (let i = 1; i < drawPoints.length; i++) {
+            overlayCtx.lineTo(drawPoints[i].x, drawPoints[i].y);
         }
-        // Close back to start
-        overlayCtx.quadraticCurveTo(first.x, first.y, (first.x + second.x) / 2, (first.y + second.y) / 2);
+        overlayCtx.strokeStyle = hexToRgba(outlineColor, 0.85);
+        overlayCtx.lineWidth = 3;
+        overlayCtx.lineCap = "round";
+        overlayCtx.lineJoin = "round";
+        overlayCtx.shadowColor = hexToRgba(outlineColor, 0.5);
+        overlayCtx.shadowBlur = 12;
+        overlayCtx.stroke();
+
+        // White dashed inner
+        overlayCtx.beginPath();
+        overlayCtx.moveTo(drawPoints[0].x, drawPoints[0].y);
+        for (let i = 1; i < drawPoints.length; i++) {
+            overlayCtx.lineTo(drawPoints[i].x, drawPoints[i].y);
+        }
+        overlayCtx.setLineDash([8, 6]);
+        overlayCtx.strokeStyle = "rgba(255, 255, 255, 0.5)";
+        overlayCtx.lineWidth = 1.5;
+        overlayCtx.shadowBlur = 0;
+        overlayCtx.stroke();
+        overlayCtx.setLineDash([]);
+        overlayCtx.restore();
+    }
+
+    /** Finalize the drawn selection path */
+    function finalizeSelection() {
+        drawingPath = [...drawPoints];
+        hasSelection = true;
+        drawModeBadge.classList.remove("visible");
+        drawFinalizedOverlay();
+        generatePreview();
+        editPanel.style.display = "block";
+        editPanel.style.animation = "fadeInScale 0.4s ease-out";
+        renderInfo.textContent = "Region selected – choose a color and apply";
+    }
+
+    /** Draw the finalized closed selection outline with fill */
+    function drawFinalizedOverlay() {
+        overlayCtx.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height);
+        if (!drawingPath || drawingPath.length < 3) return;
+
+        const pts = drawingPath;
+        overlayCtx.beginPath();
+        overlayCtx.moveTo(pts[0].x, pts[0].y);
+        for (let i = 1; i < pts.length; i++) {
+            overlayCtx.lineTo(pts[i].x, pts[i].y);
+        }
         overlayCtx.closePath();
 
-        // Semi-transparent fill
-        overlayCtx.fillStyle = "rgba(167,139,250,0.18)";
+        overlayCtx.fillStyle = hexToRgba(outlineColor, 0.12);
         overlayCtx.fill();
 
-        // Glowing stroke
         overlayCtx.save();
-        overlayCtx.shadowColor = "rgba(167,139,250,0.6)";
-        overlayCtx.shadowBlur = 10;
-        overlayCtx.strokeStyle = "rgba(167,139,250,0.9)";
+        overlayCtx.shadowColor = hexToRgba(outlineColor, 0.6);
+        overlayCtx.shadowBlur = 14;
+        overlayCtx.strokeStyle = hexToRgba(outlineColor, 0.85);
         overlayCtx.lineWidth = 2.5;
+        overlayCtx.lineCap = "round";
+        overlayCtx.lineJoin = "round";
         overlayCtx.stroke();
         overlayCtx.restore();
 
-        // Second thinner bright stroke on top
-        overlayCtx.strokeStyle = "rgba(230,220,255,0.5)";
+        overlayCtx.strokeStyle = "rgba(255, 255, 255, 0.35)";
         overlayCtx.lineWidth = 1;
         overlayCtx.stroke();
 
-        // Label badge
-        if (segmentLabel) {
-            // Position label near the topmost point of the polygon
-            let topPt = pts[0];
-            for (const p of pts) { if (p.y < topPt.y) topPt = p; }
+        // Marching ants
+        overlayCtx.save();
+        overlayCtx.setLineDash([6, 4]);
+        overlayCtx.lineDashOffset = -performance.now() / 50;
+        overlayCtx.strokeStyle = "rgba(255, 255, 255, 0.45)";
+        overlayCtx.lineWidth = 1;
+        overlayCtx.stroke();
+        overlayCtx.setLineDash([]);
+        overlayCtx.restore();
+    }
 
-            const labelText = segmentLabel;
-            overlayCtx.font = "bold 13px Inter, sans-serif";
-            const tm = overlayCtx.measureText(labelText);
-            const padX = 10, padY = 6;
-            const lx = topPt.x - tm.width / 2 - padX;
-            const ly = topPt.y - 30;
+    let marchAnimId = null;
+    function startMarchingAnts() {
+        function animate() {
+            if (!hasSelection) return;
+            drawFinalizedOverlay();
+            marchAnimId = requestAnimationFrame(animate);
+        }
+        animate();
+    }
+    function stopMarchingAnts() {
+        if (marchAnimId) { cancelAnimationFrame(marchAnimId); marchAnimId = null; }
+    }
 
-            // Pill background
-            const pillW = tm.width + padX * 2;
-            const pillH = 22;
-            const pillR = 6;
-            overlayCtx.beginPath();
-            overlayCtx.roundRect(lx, ly, pillW, pillH, pillR);
-            overlayCtx.fillStyle = "rgba(20, 18, 35, 0.85)";
-            overlayCtx.fill();
-            overlayCtx.strokeStyle = "rgba(167,139,250,0.6)";
-            overlayCtx.lineWidth = 1;
-            overlayCtx.stroke();
+    /** Generate a cropped preview of the selected region */
+    function generatePreview() {
+        if (!drawingPath || drawingPath.length < 3) return;
 
-            // Text
-            overlayCtx.fillStyle = "#c4b5fd";
-            overlayCtx.fillText(labelText, lx + padX, ly + pillH - padY);
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        for (const pt of drawingPath) {
+            minX = Math.min(minX, pt.x);
+            minY = Math.min(minY, pt.y);
+            maxX = Math.max(maxX, pt.x);
+            maxY = Math.max(maxY, pt.y);
+        }
+        const pad = 20;
+        minX = Math.max(0, minX - pad);
+        minY = Math.max(0, minY - pad);
+        maxX = Math.min(renderCanvas.width, maxX + pad);
+        maxY = Math.min(renderCanvas.height, maxY + pad);
+
+        const cropW = maxX - minX;
+        const cropH = maxY - minY;
+        previewCanvas.width = cropW;
+        previewCanvas.height = cropH;
+        previewCtx.drawImage(renderCanvas, minX, minY, cropW, cropH, 0, 0, cropW, cropH);
+
+        previewCtx.save();
+        previewCtx.beginPath();
+        previewCtx.moveTo(drawingPath[0].x - minX, drawingPath[0].y - minY);
+        for (let i = 1; i < drawingPath.length; i++) {
+            previewCtx.lineTo(drawingPath[i].x - minX, drawingPath[i].y - minY);
+        }
+        previewCtx.closePath();
+        previewCtx.strokeStyle = hexToRgba(outlineColor, 0.9);
+        previewCtx.lineWidth = 2;
+        previewCtx.stroke();
+        previewCtx.restore();
+
+        selectionLabel.textContent = "Selected Region";
+        startMarchingAnts();
+    }
+
+
+    // ===================================================================
+    //  COLOR SELECTION
+    // ===================================================================
+
+    colorPresets.addEventListener("click", (e) => {
+        const swatch = e.target.closest(".color-swatch");
+        if (!swatch) return;
+        colorPresets.querySelectorAll(".color-swatch").forEach(s => s.classList.remove("selected"));
+        swatch.classList.add("selected");
+        selectedColor = { hex: swatch.dataset.color, name: swatch.dataset.name };
+        applyEditBtn.disabled = false;
+    });
+
+    customColorInput.addEventListener("input", () => {
+        const hex = customColorInput.value;
+        colorHexLabel.textContent = hex;
+        colorPresets.querySelectorAll(".color-swatch").forEach(s => s.classList.remove("selected"));
+        selectedColor = { hex, name: hex };
+        applyEditBtn.disabled = false;
+    });
+
+
+    // ===================================================================
+    //  APPLY EDIT — Send ONE image (original + outline) to Gemini
+    // ===================================================================
+
+    applyEditBtn.addEventListener("click", async () => {
+        if (!hasSelection || !selectedColor || !currentImageData) return;
+
+        applyEditBtn.disabled = true;
+        aiProcessing.style.display = "flex";
+        segmentLoader.classList.add("active");
+        renderInfo.textContent = "AI is processing your edit…";
+
+        try {
+            const w = renderCanvas.width;
+            const h = renderCanvas.height;
+
+            // Create ONE image: original + the drawn outline on top
+            const outlineCanvas = document.createElement("canvas");
+            outlineCanvas.width = w;
+            outlineCanvas.height = h;
+            const octx = outlineCanvas.getContext("2d");
+
+            // Draw original image
+            octx.drawImage(renderCanvas, 0, 0);
+
+            // Draw the user's outline on top
+            octx.beginPath();
+            octx.moveTo(drawingPath[0].x, drawingPath[0].y);
+            for (let i = 1; i < drawingPath.length; i++) {
+                octx.lineTo(drawingPath[i].x, drawingPath[i].y);
+            }
+            octx.closePath();
+            octx.strokeStyle = outlineColor;
+            octx.lineWidth = 4;
+            octx.stroke();
+
+            const outlinedImageB64 = outlineCanvas.toDataURL("image/png");
+
+            const res = await fetch("/api/edit-region", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    image_base64: outlinedImageB64,
+                    target_color_hex: selectedColor.hex,
+                    target_color_name: selectedColor.name,
+                    outline_color: outlineColor,
+                }),
+            });
+
+            const data = await res.json();
+            if (data.error) throw new Error(data.error);
+
+            if (data.edited_image) {
+                currentImageData = data.edited_image;
+                const img = new Image();
+                img.onload = () => {
+                    renderCtx.clearRect(0, 0, renderCanvas.width, renderCanvas.height);
+                    renderCanvas.width = img.naturalWidth;
+                    renderCanvas.height = img.naturalHeight;
+                    overlayCanvas.width = img.naturalWidth;
+                    overlayCanvas.height = img.naturalHeight;
+                    renderCtx.drawImage(img, 0, 0);
+                    overlayCtx.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height);
+                    renderInfo.textContent = `✨ Color changed to ${selectedColor.name} successfully!`;
+                };
+                img.src = data.edited_image;
+                clearSelection();
+            } else {
+                renderInfo.textContent = "AI completed but returned no image.";
+            }
+        } catch (err) {
+            renderInfo.textContent = `Edit error: ${err.message}`;
+        } finally {
+            aiProcessing.style.display = "none";
+            segmentLoader.classList.remove("active");
+            applyEditBtn.disabled = false;
+        }
+    });
+
+
+    // ===================================================================
+    //  CLEAR SELECTION
+    // ===================================================================
+
+    clearSelectionBtn.addEventListener("click", clearSelection);
+
+    function clearSelection() {
+        hasSelection = false;
+        drawingPath = null;
+        drawPoints = [];
+        selectedColor = null;
+        stopMarchingAnts();
+        overlayCtx.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height);
+        editPanel.style.display = "none";
+        colorPresets.querySelectorAll(".color-swatch").forEach(s => s.classList.remove("selected"));
+        applyEditBtn.disabled = true;
+        if (currentImageData) {
+            drawModeBadge.classList.add("visible");
+            renderInfo.textContent = "Draw a circle around the area you want to edit";
         }
     }
 
