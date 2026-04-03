@@ -109,8 +109,15 @@
                     <div class="spinner"></div>
                     <p>Rendering…</p>
                 </div>
-                <!-- Rendered image -->
-                <img id="rendered-image" class="rendered-image" alt="Rendered STL" style="display:none;">
+                <!-- Rendered image + segmentation overlay -->
+                <div id="canvas-wrapper" style="display:none; position:relative;">
+                    <canvas id="rendered-canvas" class="rendered-image"></canvas>
+                    <canvas id="overlay-canvas" class="rendered-image" style="position:absolute;top:0;left:0;"></canvas>
+                </div>
+                <!-- Segmentation loading bar -->
+                <div id="segment-loader" class="segment-loader">
+                    <div class="segment-loader-bar"></div>
+                </div>
             </div>
             <div id="render-info" class="render-info"></div>
         </section>

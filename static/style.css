@@ -311,6 +311,20 @@ input[type="range"]::-webkit-slider-thumb:active {
     animation: fadeInScale 0.5s ease-out;
 }
 
+#canvas-wrapper {
+    position: relative;
+    max-width: 100%;
+    max-height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+#overlay-canvas {
+    cursor: crosshair;
+    border-radius: var(--radius);
+}
+
 @keyframes fadeInScale {
     from { opacity: 0; transform: scale(0.92); }
     to   { opacity: 1; transform: scale(1); }
@@ -367,6 +381,48 @@ input[type="range"]::-webkit-slider-thumb:active {
     color: var(--text-muted);
     text-align: center;
     min-height: 20px;
+}
+
+/* Segmentation loading bar */
+.segment-loader {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    height: 3px;
+    background: transparent;
+    border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+    overflow: hidden;
+    opacity: 0;
+    transition: opacity 0.3s ease;
+    pointer-events: none;
+    z-index: 20;
+}
+.segment-loader.active {
+    opacity: 1;
+}
+.segment-loader-bar {
+    width: 0%;
+    height: 100%;
+    background: var(--accent-gradient);
+    border-radius: 100px;
+    animation: none;
+}
+.segment-loader.active .segment-loader-bar {
+    animation: segmentProgress 8s cubic-bezier(0.4, 0, 0.2, 1) forwards,
+               segmentShimmer 1.5s ease-in-out infinite;
+}
+@keyframes segmentProgress {
+    0%   { width: 0%; }
+    15%  { width: 30%; }
+    40%  { width: 55%; }
+    70%  { width: 75%; }
+    90%  { width: 88%; }
+    100% { width: 95%; }
+}
+@keyframes segmentShimmer {
+    0%, 100% { opacity: 1; }
+    50%      { opacity: 0.6; }
 }
 
 /* ---------- Upload Zone ---------- */

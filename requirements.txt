@@ -6,3 +6,4 @@ numpy-stl
 pyrender
 PyOpenGL
 opencv-python
+python-dotenv

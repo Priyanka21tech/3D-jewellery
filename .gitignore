@@ -1,0 +1,19 @@
+.env
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+env/
+venv/
+.venv/
+
+# Uploads & output
+uploads/
+output/
+
+# OS
+.DS_Store
+Thumbs.db
