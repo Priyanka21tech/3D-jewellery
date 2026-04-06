@@ -1,4 +1,5 @@
 import os
+import time
 import io
 import uuid
 import base64
@@ -23,6 +24,9 @@ app = Flask(__name__, static_folder="static", template_folder="templates")
 IMAGES_DIR = os.path.join(os.path.dirname(__file__), "images")
 UPLOAD_DIR = os.path.join(os.path.dirname(__file__), "uploads")
 os.makedirs(UPLOAD_DIR, exist_ok=True)
+
+UPLOAD_STL_DIR = os.path.join(os.path.dirname(__file__), "uploads_stl")
+os.makedirs(UPLOAD_STL_DIR, exist_ok=True)
 
 ALLOWED_STL = {".stl"}
 ALLOWED_IMG = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}
@@ -140,16 +144,70 @@ def index():
 
 @app.route("/api/stl-files")
 def list_stl_files():
-    files = [
-        f for f in os.listdir(IMAGES_DIR)
+    # Preset STL files from images dir
+    preset_files = [
+        {"name": f, "source": "preset"}
+        for f in os.listdir(IMAGES_DIR)
         if os.path.splitext(f)[1].lower() in ALLOWED_STL
     ]
-    return jsonify(files)
+    # User-uploaded STL files
+    uploaded_files = [
+        {"name": f, "source": "uploaded"}
+        for f in os.listdir(UPLOAD_STL_DIR)
+        if os.path.splitext(f)[1].lower() in ALLOWED_STL
+    ]
+    return jsonify(preset_files + uploaded_files)
 
 
 @app.route("/api/materials")
 def list_materials():
     return jsonify(list(MATERIALS.keys()))
+
+
+@app.route("/stl-files/<path:filename>")
+def serve_stl(filename):
+    """Serve raw STL files so Three.js can load them in the browser."""
+    # Check uploaded STLs first, then fall back to preset images dir
+    uploaded_path = os.path.join(UPLOAD_STL_DIR, filename)
+    if os.path.isfile(uploaded_path):
+        return send_from_directory(UPLOAD_STL_DIR, filename)
+    return send_from_directory(IMAGES_DIR, filename)
+
+
+@app.route("/api/upload-stl", methods=["POST"])
+def upload_stl():
+    """Upload an STL file from the user's computer."""
+    if "file" not in request.files:
+        return jsonify({"error": "No file provided"}), 400
+    f = request.files["file"]
+    ext = os.path.splitext(f.filename)[1].lower()
+    if ext not in ALLOWED_STL:
+        return jsonify({"error": "Only .stl files are allowed"}), 400
+    original_name = secure_filename(f.filename)
+    if not original_name:
+        original_name = f"{uuid.uuid4().hex}.stl"
+    # Avoid overwriting: append uuid if file exists
+    dest = os.path.join(UPLOAD_STL_DIR, original_name)
+    if os.path.exists(dest):
+        base, ext_ = os.path.splitext(original_name)
+        original_name = f"{base}_{uuid.uuid4().hex[:6]}{ext_}"
+        dest = os.path.join(UPLOAD_STL_DIR, original_name)
+    f.save(dest)
+    return jsonify({"name": original_name, "source": "uploaded"})
+
+
+@app.route("/api/delete-stl", methods=["POST"])
+def delete_stl():
+    """Delete a user-uploaded STL file."""
+    data = request.json or {}
+    filename = data.get("name", "")
+    if not filename:
+        return jsonify({"error": "No filename provided"}), 400
+    filepath = os.path.join(UPLOAD_STL_DIR, secure_filename(filename))
+    if not os.path.isfile(filepath):
+        return jsonify({"error": "File not found"}), 404
+    os.remove(filepath)
+    return jsonify({"deleted": True})
 
 
 @app.route("/api/render", methods=["POST"])
@@ -161,10 +219,10 @@ def api_render():
     material = data.get("material", "Default Gray")
     resolution = int(data.get("resolution", 1024))
 
-    available = [f for f in os.listdir(IMAGES_DIR) if os.path.splitext(f)[1].lower() in ALLOWED_STL]
-    if stl_file not in available:
-        return jsonify({"error": "STL file not found"}), 404
+    # Check both preset and uploaded STL directories
     stl_path = os.path.join(IMAGES_DIR, stl_file)
+    if not os.path.isfile(stl_path):
+        stl_path = os.path.join(UPLOAD_STL_DIR, stl_file)
     if not os.path.isfile(stl_path):
         return jsonify({"error": "STL file not found"}), 404
 
@@ -335,12 +393,35 @@ def api_segment():
 
 # ---------- AI Region Editing (Single Image) ----------
 
+MAX_AI_IMAGE_DIM = 768  # Max dimension for images sent to Gemini API (balance speed vs quality)
+
+def resize_image_bytes(image_bytes, max_dim=MAX_AI_IMAGE_DIM):
+    """Resize image bytes to fit within max_dim, keeping aspect ratio. Returns (bytes, mime_type)."""
+    img = Image.open(io.BytesIO(image_bytes))
+    w, h = img.size
+    if w <= max_dim and h <= max_dim:
+        # Already small enough — just ensure JPEG for smaller payload
+        buf = io.BytesIO()
+        img_rgb = img.convert("RGB") if img.mode != "RGB" else img
+        img_rgb.save(buf, format="JPEG", quality=85)
+        return buf.getvalue(), "image/jpeg"
+    scale = max_dim / max(w, h)
+    new_w, new_h = int(w * scale), int(h * scale)
+    img = img.resize((new_w, new_h), Image.Resampling.LANCZOS)
+    buf = io.BytesIO()
+    img_rgb = img.convert("RGB") if img.mode != "RGB" else img
+    img_rgb.save(buf, format="JPEG", quality=85)
+    print(f"[RESIZE] {w}x{h} -> {new_w}x{new_h}, {len(buf.getvalue())//1024}KB")
+    return buf.getvalue(), "image/jpeg"
+
+
 @app.route("/api/edit-region", methods=["POST"])
 def api_edit_region():
     """
     Receive ONE image (original with drawn outline) + target color.
-    Ask Gemini to count objects inside the outline and recolor only those.
+    Ask Gemini to recolor the outlined element and all identical ones.
     """
+    t0 = time.time()
     data = request.json or {}
     image_b64     = data.get("image_base64", "")
     target_hex    = data.get("target_color_hex", "")
@@ -353,44 +434,53 @@ def api_edit_region():
     if not GEMINI_API_KEY:
         return jsonify({"error": "GEMINI_API_KEY not configured"}), 500
 
-    # Strip data-URL prefix
+    # Strip data-URL prefix and detect MIME type
+    mime_type = "image/png"
     if "," in image_b64:
-        image_b64 = image_b64.split(",", 1)[1]
+        header, image_b64 = image_b64.split(",", 1)
+        if "jpeg" in header or "jpg" in header:
+            mime_type = "image/jpeg"
 
     image_bytes = base64.b64decode(image_b64)
+    print(f"[EDIT-REGION] Received image: {len(image_bytes)//1024}KB, mime={mime_type}")
+
+    # Resize for Gemini API — smaller image = much faster processing
+    t1 = time.time()
+    image_bytes, mime_type = resize_image_bytes(image_bytes)
+    print(f"[EDIT-REGION] Resize took {time.time()-t1:.2f}s, final size: {len(image_bytes)//1024}KB")
 
     edit_prompt = (
-        f"Look at this image carefully. There is a hand-drawn outline/circle "
-        f"drawn in {outline_color} color on the image.\n\n"
-        "STEP 1 — IDENTIFY: Look at the specific object or design pattern located "
-        "INSIDE the drawn outline. Understand its shape, texture, and characteristics.\n\n"
-        f"STEP 2 — RECOLOR ALL SIMILAR DESIGNS: Find ALL objects or patterns in the ENTIRE image "
-        f"that match the design of the one inside the outline. Change the color of ALL these "
-        f"matching elements to {target_name} (hex: {target_hex}). Don't just apply it to the one inside the outline; apply it to EVERY similar element across the whole image.\n\n"
-        "STEP 3 — CLEAN UP: Remove the drawn outline from the output image. "
-        "The outline was only a marker to show you which element to target and should not appear in the result.\n\n"
-        "RULES:\n"
-        "- Keep all shading, highlights, shadows, reflections, and surface texture for the recolored elements.\n"
-        "- Only shift the base color/hue to the target color.\n"
-        "- Leave elements that are NOT similar to the outlined one EXACTLY the same.\n"
-        "- Do NOT add any text, watermarks, labels, or borders.\n"
-        "- Maintain original resolution, aspect ratio, and composition.\n"
-        "- The result must look photorealistic and professional."
+        f"You are a professional jewelry design assistant. Look at this jewelry image carefully. "
+        f"There is a hand-drawn {outline_color} colored circle/outline marking a specific element or design motif.\n\n"
+        "STEP 1 — IDENTIFY: Look for the drawn circle/outline in the image. Identify the exact jewelry element "
+        "located INSIDE the drawn circle. Focus precisely on that element — its shape, texture, and role in the design.\n\n"
+        f"STEP 2 — RECOLOR: Change the color of ONLY the element inside the drawn circle (and any identical copies "
+        f"of that same element elsewhere in the image) to {target_name} (hex: {target_hex}).\n\n"
+        "CRITICAL RULES:\n"
+        "- ONLY recolor the specific element that is inside the drawn circle/outline, plus identical copies of it.\n"
+        "- Do NOT recolor any other parts of the jewelry.\n"
+        "- PRESERVE all holes, gaps, cutouts, and empty spaces exactly as they are.\n"
+        "- Keep all shading, highlights, metallic reflections and textures intact for photorealistic look.\n"
+        "- REMOVE the drawn circle/outline from the final image — it was only a marker.\n"
+        "- Output a HIGH QUALITY image. Do NOT add any text, watermarks, or labels."
     )
 
     try:
         client = genai.Client(api_key=GEMINI_API_KEY)
 
+        t2 = time.time()
         response = client.models.generate_content(
             model="gemini-3.1-flash-image-preview",
+            # Note: gemini-3.1-flash-image-preview is alternate option if quality differs
             contents=[
-                types.Part.from_bytes(data=image_bytes, mime_type="image/png"),
+                types.Part.from_bytes(data=image_bytes, mime_type=mime_type),
                 edit_prompt,
             ],
             config=types.GenerateContentConfig(
                 response_modalities=["TEXT", "IMAGE"],
             ),
         )
+        print(f"[EDIT-REGION] Gemini API took {time.time()-t2:.2f}s")
 
         edited_image_b64 = None
         if response.candidates:
@@ -399,6 +489,8 @@ def api_edit_region():
                     img_bytes = part.inline_data.data
                     edited_image_b64 = base64.b64encode(img_bytes).decode()
                     break
+
+        print(f"[EDIT-REGION] Total time: {time.time()-t0:.2f}s")
 
         if edited_image_b64:
             return jsonify({
@@ -416,6 +508,131 @@ def api_edit_region():
 
     except Exception as e:
         print(f"[EDIT-REGION] Error: {e}")
+        return jsonify({"error": str(e)}), 500
+
+
+# ---------- AI Stone Replacement ----------
+
+@app.route("/api/edit-stone", methods=["POST"])
+def api_edit_stone():
+    """
+    Replace stones in the image based on user selection.
+    Supports preset stone names and custom uploaded stone images.
+    """
+    t0 = time.time()
+    data = request.json or {}
+    image_b64     = data.get("image_base64", "")
+    stone_name    = data.get("stone_name", "")
+    outline_color = data.get("outline_color", "#ff0000")
+    stone_img_b64 = data.get("stone_image_base64", "")
+
+    if not image_b64 or not stone_name:
+        return jsonify({"error": "Missing required fields"}), 400
+
+    if not GEMINI_API_KEY:
+        return jsonify({"error": "GEMINI_API_KEY not configured"}), 500
+
+    # Strip data-URL prefix and detect MIME type
+    mime_type = "image/png"
+    if "," in image_b64:
+        header, image_b64 = image_b64.split(",", 1)
+        if "jpeg" in header or "jpg" in header:
+            mime_type = "image/jpeg"
+    image_bytes = base64.b64decode(image_b64)
+    print(f"[EDIT-STONE] Received image: {len(image_bytes)//1024}KB, mime={mime_type}")
+
+    # Resize for faster API processing
+    image_bytes, mime_type = resize_image_bytes(image_bytes)
+    print(f"[EDIT-STONE] After resize: {len(image_bytes)//1024}KB")
+
+    # Build content parts
+    content_parts = [
+        types.Part.from_bytes(data=image_bytes, mime_type=mime_type),
+    ]
+
+    # If custom stone image is provided, include it as a reference
+    if stone_img_b64:
+        if "," in stone_img_b64:
+            stone_img_b64 = stone_img_b64.split(",", 1)[1]
+        stone_bytes = base64.b64decode(stone_img_b64)
+        # Resize custom stone image too
+        stone_bytes, stone_mime = resize_image_bytes(stone_bytes, max_dim=512)
+        content_parts.append(
+            types.Part.from_bytes(data=stone_bytes, mime_type=stone_mime)
+        )
+        stone_prompt = (
+            f"Image 1 has a {outline_color} outline marking a stone. Image 2 is the replacement stone.\n"
+            f"Replace ALL similar stones in image 1 with image 2's stone. Remove the outline.\n"
+            f"Rules: Keep metalwork unchanged. Natural look. No text/watermarks. Photorealistic."
+        )
+    else:
+        # Preset stone name — describe its properties
+        stone_descriptions = {
+            "ruby": "a deep red Ruby with crimson facets",
+            "sapphire": "a royal blue Sapphire with brilliant facets",
+            "emerald": "a vivid green Emerald with natural inclusions",
+            "diamond": "a brilliant-cut Diamond, clear with rainbow fire",
+            "amethyst": "a purple Amethyst with violet crystalline facets",
+            "topaz": "a golden-yellow Topaz with warm amber tones",
+            "aquamarine": "a light blue-green Aquamarine",
+            "garnet": "a deep dark red Garnet with burgundy-wine color",
+            "opal": "a white Opal with iridescent play-of-color",
+            "peridot": "a yellow-green Peridot with olive-chartreuse color",
+            "tanzanite": "a violet-blue Tanzanite with intense color",
+            "turquoise": "a Turquoise with opaque blue-green color",
+        }
+        stone_desc = stone_descriptions.get(
+            stone_name.lower(),
+            f"a {stone_name} gemstone"
+        )
+
+        stone_prompt = (
+            f"This image has a {outline_color} outline marking a stone.\n"
+            f"Replace ALL similar stones with {stone_desc}. Remove the outline.\n"
+            f"Rules: Keep metalwork unchanged. Natural look. No text/watermarks. Photorealistic."
+        )
+
+    content_parts.append(stone_prompt)
+
+    try:
+        client = genai.Client(api_key=GEMINI_API_KEY)
+
+        t2 = time.time()
+        response = client.models.generate_content(
+            model="gemini-3.1-flash-image-preview",
+            contents=content_parts,
+            config=types.GenerateContentConfig(
+                response_modalities=["TEXT", "IMAGE"],
+            ),
+        )
+        print(f"[EDIT-STONE] Gemini API took {time.time()-t2:.2f}s")
+
+        edited_image_b64 = None
+        if response.candidates:
+            for part in response.candidates[0].content.parts:
+                if part.inline_data and part.inline_data.mime_type.startswith("image/"):
+                    img_bytes = part.inline_data.data
+                    edited_image_b64 = base64.b64encode(img_bytes).decode()
+                    break
+
+        print(f"[EDIT-STONE] Total time: {time.time()-t0:.2f}s")
+
+        if edited_image_b64:
+            return jsonify({
+                "edited_image": f"data:image/png;base64,{edited_image_b64}"
+            })
+        else:
+            text_response = ""
+            if response.candidates:
+                for part in response.candidates[0].content.parts:
+                    if part.text:
+                        text_response += part.text
+            return jsonify({
+                "error": f"AI did not return an edited image. Response: {text_response[:300]}"
+            }), 500
+
+    except Exception as e:
+        print(f"[EDIT-STONE] Error: {e}")
         return jsonify({"error": str(e)}), 500
 
 

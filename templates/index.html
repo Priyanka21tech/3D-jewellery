@@ -1,14 +1,27 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="description" content="STL to PNG Renderer – Convert 3D STL models to high-quality PNG images with adjustable camera angles, materials, and lighting.">
+    <meta name="description"
+        content="STL to PNG Renderer – Convert 3D STL models to high-quality PNG images with adjustable camera angles, materials, and lighting.">
     <title>STL Studio – 3D Model Renderer</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap"
+        rel="stylesheet">
     <link rel="stylesheet" href="/static/style.css">
+    <!-- Three.js Import Map -->
+    <script type="importmap">
+    {
+        "imports": {
+            "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+            "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+        }
+    }
+    </script>
 </head>
+
 <body>
     <!-- Ambient background blobs -->
     <div class="bg-blob blob-1"></div>
@@ -17,9 +30,17 @@
 
     <header id="app-header">
         <div class="logo">
-            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="url(#grad)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <defs><linearGradient id="grad" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" style="stop-color:#a78bfa"/><stop offset="100%" style="stop-color:#f472b6"/></linearGradient></defs>
-                <path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/>
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="url(#grad)" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round">
+                <defs>
+                    <linearGradient id="grad" x1="0%" y1="0%" x2="100%" y2="100%">
+                        <stop offset="0%" style="stop-color:#a78bfa" />
+                        <stop offset="100%" style="stop-color:#f472b6" />
+                    </linearGradient>
+                </defs>
+                <path d="M12 2L2 7l10 5 10-5-10-5z" />
+                <path d="M2 17l10 5 10-5" />
+                <path d="M2 12l10 5 10-5" />
             </svg>
             <span>STL Studio</span>
         </div>
@@ -39,6 +60,23 @@
                 <div class="custom-select-wrapper">
                     <select id="stl-select"></select>
                 </div>
+            </div>
+
+            <!-- Upload STL from computer -->
+            <div class="control-group">
+                <label>Upload 3D Model</label>
+                <input type="file" id="stl-upload-input" accept=".stl" hidden>
+                <button id="stl-upload-btn" class="btn-upload-stl">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                        stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4" />
+                        <polyline points="17 8 12 3 7 8" />
+                        <line x1="12" y1="3" x2="12" y2="15" />
+                    </svg>
+                    <span>Upload STL File</span>
+                </button>
+                <div id="stl-upload-status" class="stl-upload-status" style="display:none;"></div>
+                <div id="uploaded-stl-list" class="uploaded-stl-list"></div>
             </div>
 
             <!-- Material -->
@@ -85,7 +123,7 @@
 
             <!-- Render Button -->
             <button id="render-btn" class="btn-primary">
-                <span class="btn-icon">🎨</span> Render Image
+                <span class="btn-icon">🎨</span> Load 3D Model
             </button>
 
             <!-- Download Button (hidden until render) -->
@@ -101,8 +139,11 @@
                 <label>Or load your own image</label>
                 <input type="file" id="open-image-input" accept="image/*" hidden>
                 <button id="open-image-btn" class="btn-open-image">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/>
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                        stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
+                        <circle cx="8.5" cy="8.5" r="1.5" />
+                        <polyline points="21 15 16 10 5 21" />
                     </svg>
                     <span>Open Image</span>
                 </button>
@@ -116,7 +157,12 @@
                 <!-- Placeholder state -->
                 <div id="placeholder" class="placeholder-state">
                     <div class="placeholder-icon">
-                        <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+                        <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                            stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M12 2L2 7l10 5 10-5-10-5z" />
+                            <path d="M2 17l10 5 10-5" />
+                            <path d="M2 12l10 5 10-5" />
+                        </svg>
                     </div>
                     <p>Select an STL model and click <strong>Render</strong></p>
                 </div>
@@ -125,11 +171,32 @@
                     <div class="spinner"></div>
                     <p>Rendering…</p>
                 </div>
-                <!-- Rendered image + draw overlay -->
+                <!-- Three.js 3D Viewer -->
+                <div id="threejs-container" style="display:none;"></div>
+                <!-- Rendered image + draw overlay (2D mode) -->
                 <div id="canvas-wrapper" style="display:none; position:relative;">
                     <canvas id="rendered-canvas" class="rendered-image"></canvas>
                     <canvas id="overlay-canvas" class="rendered-image" style="position:absolute;top:0;left:0;"></canvas>
                 </div>
+                <!-- Capture for Editing button (3D mode) -->
+                <button id="capture-btn" class="capture-btn" style="display:none;">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                        stroke-linecap="round">
+                        <path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z" />
+                        <circle cx="12" cy="13" r="4" />
+                    </svg>
+                    <span>Capture for Editing</span>
+                </button>
+                <!-- Back to 3D button (2D edit mode) -->
+                <button id="back-to-3d-btn" class="back-to-3d-btn" style="display:none;">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                        stroke-linecap="round">
+                        <path d="M12 2L2 7l10 5 10-5-10-5z" />
+                        <path d="M2 17l10 5 10-5" />
+                        <path d="M2 12l10 5 10-5" />
+                    </svg>
+                    <span>Back to 3D View</span>
+                </button>
                 <!-- Segmentation loading bar -->
                 <div id="segment-loader" class="segment-loader">
                     <div class="segment-loader-bar"></div>
@@ -137,8 +204,9 @@
                 <!-- Draw mode indicator -->
                 <!-- Draw mode indicator with outline color picker -->
                 <div id="draw-mode-badge" class="draw-mode-badge">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-                        <circle cx="12" cy="12" r="10"/>
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                        stroke-linecap="round">
+                        <circle cx="12" cy="12" r="10" />
                     </svg>
                     <span>Draw around area to edit</span>
                     <div class="outline-color-picker">
@@ -167,26 +235,41 @@
                 <!-- Color Change Section -->
                 <div class="edit-section">
                     <h3 class="edit-section-title">
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-                            <circle cx="13.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="15.5" r="2.5"/><circle cx="8.5" cy="15.5" r="2.5"/>
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                            stroke-width="2" stroke-linecap="round">
+                            <circle cx="13.5" cy="6.5" r="2.5" />
+                            <circle cx="17.5" cy="15.5" r="2.5" />
+                            <circle cx="8.5" cy="15.5" r="2.5" />
                         </svg>
                         Change Color
                     </h3>
 
                     <!-- Preset Colors -->
                     <div class="color-presets" id="color-presets">
-                        <button class="color-swatch" data-color="#C0392B" data-name="Red" style="--swatch:#C0392B;" title="Red"></button>
-                        <button class="color-swatch" data-color="#2980B9" data-name="Blue" style="--swatch:#2980B9;" title="Blue"></button>
-                        <button class="color-swatch" data-color="#27AE60" data-name="Green" style="--swatch:#27AE60;" title="Green"></button>
-                        <button class="color-swatch" data-color="#F39C12" data-name="Gold" style="--swatch:#F39C12;" title="Gold"></button>
-                        <button class="color-swatch" data-color="#8E44AD" data-name="Purple" style="--swatch:#8E44AD;" title="Purple"></button>
-                        <button class="color-swatch" data-color="#E74C3C" data-name="Coral" style="--swatch:#E74C3C;" title="Coral"></button>
-                        <button class="color-swatch" data-color="#1ABC9C" data-name="Teal" style="--swatch:#1ABC9C;" title="Teal"></button>
-                        <button class="color-swatch" data-color="#F1C40F" data-name="Yellow" style="--swatch:#F1C40F;" title="Yellow"></button>
-                        <button class="color-swatch" data-color="#2C3E50" data-name="Dark Navy" style="--swatch:#2C3E50;" title="Dark Navy"></button>
-                        <button class="color-swatch" data-color="#ECF0F1" data-name="White" style="--swatch:#ECF0F1;" title="White"></button>
-                        <button class="color-swatch" data-color="#E67E22" data-name="Orange" style="--swatch:#E67E22;" title="Orange"></button>
-                        <button class="color-swatch" data-color="#D4A574" data-name="Bronze" style="--swatch:#D4A574;" title="Bronze"></button>
+                        <button class="color-swatch" data-color="#C0392B" data-name="Red" style="--swatch:#C0392B;"
+                            title="Red"></button>
+                        <button class="color-swatch" data-color="#2980B9" data-name="Blue" style="--swatch:#2980B9;"
+                            title="Blue"></button>
+                        <button class="color-swatch" data-color="#27AE60" data-name="Green" style="--swatch:#27AE60;"
+                            title="Green"></button>
+                        <button class="color-swatch" data-color="#F39C12" data-name="Gold" style="--swatch:#F39C12;"
+                            title="Gold"></button>
+                        <button class="color-swatch" data-color="#8E44AD" data-name="Purple" style="--swatch:#8E44AD;"
+                            title="Purple"></button>
+                        <button class="color-swatch" data-color="#E74C3C" data-name="Coral" style="--swatch:#E74C3C;"
+                            title="Coral"></button>
+                        <button class="color-swatch" data-color="#1ABC9C" data-name="Teal" style="--swatch:#1ABC9C;"
+                            title="Teal"></button>
+                        <button class="color-swatch" data-color="#F1C40F" data-name="Yellow" style="--swatch:#F1C40F;"
+                            title="Yellow"></button>
+                        <button class="color-swatch" data-color="#2C3E50" data-name="Dark Navy"
+                            style="--swatch:#2C3E50;" title="Dark Navy"></button>
+                        <button class="color-swatch" data-color="#ECF0F1" data-name="White" style="--swatch:#ECF0F1;"
+                            title="White"></button>
+                        <button class="color-swatch" data-color="#E67E22" data-name="Orange" style="--swatch:#E67E22;"
+                            title="Orange"></button>
+                        <button class="color-swatch" data-color="#D4A574" data-name="Bronze" style="--swatch:#D4A574;"
+                            title="Bronze"></button>
                     </div>
 
                     <!-- Custom Color Picker -->
@@ -195,6 +278,92 @@
                         <div class="color-picker-wrapper">
                             <input type="color" id="custom-color-input" value="#a78bfa">
                             <span class="color-hex" id="color-hex-label">#a78bfa</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Stone Replacement Section -->
+                <div class="edit-section stones-section">
+                    <h3 class="edit-section-title">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                            stroke-width="2" stroke-linecap="round">
+                            <polygon points="12 2 22 8.5 22 15.5 12 22 2 15.5 2 8.5 12 2" />
+                            <line x1="12" y1="22" x2="12" y2="15.5" />
+                            <line x1="22" y1="8.5" x2="12" y2="15.5" />
+                            <line x1="2" y1="8.5" x2="12" y2="15.5" />
+                        </svg>
+                        Replace Stone
+                    </h3>
+
+                    <!-- Preset Stones -->
+                    <div class="stone-presets" id="stone-presets">
+                        <button class="stone-swatch" data-stone="ruby" title="Ruby">
+                            <div class="stone-gem" style="--gem-color: #E0115F; --gem-highlight: #FF6B9D;"></div>
+                            <span class="stone-name">Ruby</span>
+                        </button>
+                        <button class="stone-swatch" data-stone="sapphire" title="Sapphire">
+                            <div class="stone-gem" style="--gem-color: #0F52BA; --gem-highlight: #5B9BD5;"></div>
+                            <span class="stone-name">Sapphire</span>
+                        </button>
+                        <button class="stone-swatch" data-stone="emerald" title="Emerald">
+                            <div class="stone-gem" style="--gem-color: #046307; --gem-highlight: #50C878;"></div>
+                            <span class="stone-name">Emerald</span>
+                        </button>
+                        <button class="stone-swatch" data-stone="diamond" title="Diamond">
+                            <div class="stone-gem" style="--gem-color: #B9F2FF; --gem-highlight: #FFFFFF;"></div>
+                            <span class="stone-name">Diamond</span>
+                        </button>
+                        <button class="stone-swatch" data-stone="amethyst" title="Amethyst">
+                            <div class="stone-gem" style="--gem-color: #9966CC; --gem-highlight: #D4A0FF;"></div>
+                            <span class="stone-name">Amethyst</span>
+                        </button>
+                        <button class="stone-swatch" data-stone="topaz" title="Topaz">
+                            <div class="stone-gem" style="--gem-color: #FFC87C; --gem-highlight: #FFE4B5;"></div>
+                            <span class="stone-name">Topaz</span>
+                        </button>
+                        <button class="stone-swatch" data-stone="aquamarine" title="Aquamarine">
+                            <div class="stone-gem" style="--gem-color: #7FFFD4; --gem-highlight: #C1FFF0;"></div>
+                            <span class="stone-name">Aquamarine</span>
+                        </button>
+                        <button class="stone-swatch" data-stone="garnet" title="Garnet">
+                            <div class="stone-gem" style="--gem-color: #733635; --gem-highlight: #C04040;"></div>
+                            <span class="stone-name">Garnet</span>
+                        </button>
+                        <button class="stone-swatch" data-stone="opal" title="Opal">
+                            <div class="stone-gem opal-gem" style="--gem-color: #E0E0E0; --gem-highlight: #FFFFFF;">
+                            </div>
+                            <span class="stone-name">Opal</span>
+                        </button>
+                        <button class="stone-swatch" data-stone="peridot" title="Peridot">
+                            <div class="stone-gem" style="--gem-color: #B4C424; --gem-highlight: #D4E157;"></div>
+                            <span class="stone-name">Peridot</span>
+                        </button>
+                        <button class="stone-swatch" data-stone="tanzanite" title="Tanzanite">
+                            <div class="stone-gem" style="--gem-color: #4D1B7B; --gem-highlight: #9B59B6;"></div>
+                            <span class="stone-name">Tanzanite</span>
+                        </button>
+                        <button class="stone-swatch" data-stone="turquoise" title="Turquoise">
+                            <div class="stone-gem" style="--gem-color: #40E0D0; --gem-highlight: #AFEEEE;"></div>
+                            <span class="stone-name">Turquoise</span>
+                        </button>
+                    </div>
+
+                    <!-- Browse custom stone -->
+                    <div class="stone-browse-row">
+                        <input type="file" id="stone-upload-input" accept="image/*" hidden>
+                        <button id="stone-browse-btn" class="btn-stone-browse">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4" />
+                                <polyline points="17 8 12 3 7 8" />
+                                <line x1="12" y1="3" x2="12" y2="15" />
+                            </svg>
+                            <span>Browse Stone Image</span>
+                        </button>
+                        <div id="stone-upload-preview" class="stone-upload-preview" style="display:none;">
+                            <img id="stone-upload-thumb" alt="Custom Stone">
+                            <span id="stone-upload-name"></span>
+                            <button id="stone-upload-remove" class="stone-remove-btn" title="Remove">✕</button>
                         </div>
                     </div>
                 </div>
@@ -228,8 +397,11 @@
                 <div id="upload-zone" class="upload-zone">
                     <input type="file" id="upload-input" accept="image/*" multiple hidden>
                     <div class="upload-prompt">
-                        <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-                            <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>
+                        <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                            stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4" />
+                            <polyline points="17 8 12 3 7 8" />
+                            <line x1="12" y1="3" x2="12" y2="15" />
                         </svg>
                         <p>Drop images here or <span class="upload-link">browse</span></p>
                         <small>PNG, JPG, WebP up to 10 MB</small>
@@ -241,6 +413,8 @@
         </aside>
     </main>
 
+    <script type="module" src="/static/viewer3d.js"></script>
     <script src="/static/app.js"></script>
 </body>
+
 </html>

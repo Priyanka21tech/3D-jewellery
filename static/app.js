@@ -5,44 +5,54 @@
 
 document.addEventListener("DOMContentLoaded", () => {
     // --- DOM Refs ---
-    const stlSelect      = document.getElementById("stl-select");
+    const stlSelect = document.getElementById("stl-select");
     const materialSelect = document.getElementById("material-select");
-    const angleSlider    = document.getElementById("angle-slider");
-    const pitchSlider    = document.getElementById("pitch-slider");
-    const angleValue     = document.getElementById("angle-value");
-    const pitchValue     = document.getElementById("pitch-value");
-    const resSelect      = document.getElementById("res-select");
-    const renderBtn      = document.getElementById("render-btn");
-    const downloadBtn    = document.getElementById("download-btn");
-    const presetGrid     = document.getElementById("preset-grid");
-    const placeholder    = document.getElementById("placeholder");
+    const angleSlider = document.getElementById("angle-slider");
+    const pitchSlider = document.getElementById("pitch-slider");
+    const angleValue = document.getElementById("angle-value");
+    const pitchValue = document.getElementById("pitch-value");
+    const resSelect = document.getElementById("res-select");
+    const renderBtn = document.getElementById("render-btn");
+    const downloadBtn = document.getElementById("download-btn");
+    const presetGrid = document.getElementById("preset-grid");
+    const placeholder = document.getElementById("placeholder");
     const loadingOverlay = document.getElementById("loading-overlay");
-    const canvasWrapper  = document.getElementById("canvas-wrapper");
-    const renderCanvas   = document.getElementById("rendered-canvas");
-    const overlayCanvas  = document.getElementById("overlay-canvas");
-    const renderCtx      = renderCanvas.getContext("2d");
-    const overlayCtx     = overlayCanvas.getContext("2d");
-    const renderInfo     = document.getElementById("render-info");
-    const uploadZone     = document.getElementById("upload-zone");
-    const uploadInput    = document.getElementById("upload-input");
-    const gallery        = document.getElementById("uploaded-gallery");
-    const segmentLoader  = document.getElementById("segment-loader");
-    const drawModeBadge  = document.getElementById("draw-mode-badge");
+    const canvasWrapper = document.getElementById("canvas-wrapper");
+    const renderCanvas = document.getElementById("rendered-canvas");
+    const overlayCanvas = document.getElementById("overlay-canvas");
+    const renderCtx = renderCanvas.getContext("2d");
+    const overlayCtx = overlayCanvas.getContext("2d");
+    const renderInfo = document.getElementById("render-info");
+    const uploadZone = document.getElementById("upload-zone");
+    const uploadInput = document.getElementById("upload-input");
+    const gallery = document.getElementById("uploaded-gallery");
+    const segmentLoader = document.getElementById("segment-loader");
+    const drawModeBadge = document.getElementById("draw-mode-badge");
 
     // Edit panel refs
-    const editPanel        = document.getElementById("edit-panel");
-    const previewCanvas    = document.getElementById("preview-canvas");
-    const previewCtx       = previewCanvas.getContext("2d");
-    const selectionLabel   = document.getElementById("selection-label");
-    const colorPresets     = document.getElementById("color-presets");
+    const editPanel = document.getElementById("edit-panel");
+    const previewCanvas = document.getElementById("preview-canvas");
+    const previewCtx = previewCanvas.getContext("2d");
+    const selectionLabel = document.getElementById("selection-label");
+    const colorPresets = document.getElementById("color-presets");
     const customColorInput = document.getElementById("custom-color-input");
-    const colorHexLabel    = document.getElementById("color-hex-label");
-    const applyEditBtn     = document.getElementById("apply-edit-btn");
-    const clearSelectionBtn= document.getElementById("clear-selection-btn");
-    const aiProcessing     = document.getElementById("ai-processing");
+    const colorHexLabel = document.getElementById("color-hex-label");
+    const applyEditBtn = document.getElementById("apply-edit-btn");
+    const clearSelectionBtn = document.getElementById("clear-selection-btn");
+    const aiProcessing = document.getElementById("ai-processing");
 
     let currentImageData = null;
     let selectedColor = null;
+    let selectedStone = null;     // { name: "ruby" } or { name: "custom", imageB64: "data:..." }
+    let customStoneB64 = null;
+
+    // --- 3D Viewer state ---
+    let viewer3d = null;
+    let viewMode = 'placeholder'; // 'placeholder' | '3d' | '2d'
+    let has3DModel = false;       // true when a model is loaded in Three.js
+    const threejsContainer = document.getElementById("threejs-container");
+    const captureBtn = document.getElementById("capture-btn");
+    const backTo3dBtn = document.getElementById("back-to-3d-btn");
 
     // --- Drawing state ---
     let isDrawing = false;
@@ -59,10 +69,7 @@ document.addEventListener("DOMContentLoaded", () => {
         ]);
 
         stlFiles.forEach(f => {
-            const opt = document.createElement("option");
-            opt.value = f;
-            opt.textContent = f.replace(/\.[^.]+$/, "");
-            stlSelect.appendChild(opt);
+            addStlOption(f.name, f.source);
         });
 
         materials.forEach(m => {
@@ -90,86 +97,330 @@ document.addEventListener("DOMContentLoaded", () => {
         });
     }
 
-    // --- Slider labels ---
+    /** Add an STL option to the dropdown and optionally to the uploaded list */
+    function addStlOption(name, source) {
+        const opt = document.createElement("option");
+        opt.value = name;
+        opt.textContent = name.replace(/\.[^.]+$/, "");
+        if (source === "uploaded") {
+            opt.dataset.source = "uploaded";
+            opt.textContent += " ★";  // Mark uploaded models
+        }
+        stlSelect.appendChild(opt);
+
+        // Show in uploaded list if user-uploaded
+        if (source === "uploaded") {
+            addUploadedStlCard(name);
+        }
+    }
+
+    /** Add an uploaded STL card to the uploaded list in the left panel */
+    function addUploadedStlCard(name) {
+        const uploadedList = document.getElementById("uploaded-stl-list");
+        const card = document.createElement("div");
+        card.className = "uploaded-stl-card";
+        card.dataset.filename = name;
+        card.innerHTML = `
+            <div class="uploaded-stl-info">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 2L2 7l10 5 10-5-10-5z"/>
+                    <path d="M2 17l10 5 10-5"/>
+                    <path d="M2 12l10 5 10-5"/>
+                </svg>
+                <span class="uploaded-stl-name" title="${name}">${name.replace(/\.[^.]+$/, "")}</span>
+            </div>
+            <div class="uploaded-stl-actions">
+                <button class="uploaded-stl-load" title="Load this model">▶</button>
+                <button class="uploaded-stl-delete" title="Delete">✕</button>
+            </div>
+        `;
+        // Load button: select in dropdown and trigger render
+        card.querySelector(".uploaded-stl-load").addEventListener("click", () => {
+            stlSelect.value = name;
+            renderBtn.click();
+        });
+        // Delete button
+        card.querySelector(".uploaded-stl-delete").addEventListener("click", async () => {
+            try {
+                const res = await fetch("/api/delete-stl", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ name }),
+                });
+                const data = await res.json();
+                if (data.error) { alert(data.error); return; }
+                // Remove from dropdown
+                const opt = stlSelect.querySelector(`option[value="${CSS.escape(name)}"]`);
+                if (opt) opt.remove();
+                // Remove card
+                card.style.animation = "fadeInScale 0.3s ease-out reverse";
+                setTimeout(() => card.remove(), 280);
+            } catch (err) {
+                alert(`Delete failed: ${err.message}`);
+            }
+        });
+        uploadedList.appendChild(card);
+    }
+
+    // ===================================================================
+    //  STL UPLOAD — Upload 3D models from computer
+    // ===================================================================
+
+    const stlUploadBtn = document.getElementById("stl-upload-btn");
+    const stlUploadInput = document.getElementById("stl-upload-input");
+    const stlUploadStatus = document.getElementById("stl-upload-status");
+
+    stlUploadBtn.addEventListener("click", () => stlUploadInput.click());
+
+    stlUploadInput.addEventListener("change", async () => {
+        const file = stlUploadInput.files[0];
+        if (!file) return;
+
+        // Show uploading status
+        stlUploadStatus.style.display = "block";
+        stlUploadStatus.textContent = `⏳ Uploading ${file.name}…`;
+        stlUploadStatus.className = "stl-upload-status uploading";
+        stlUploadBtn.disabled = true;
+
+        try {
+            const formData = new FormData();
+            formData.append("file", file);
+
+            const res = await fetch("/api/upload-stl", { method: "POST", body: formData });
+            const data = await res.json();
+
+            if (data.error) {
+                stlUploadStatus.textContent = `❌ ${data.error}`;
+                stlUploadStatus.className = "stl-upload-status error";
+                return;
+            }
+
+            // Add to dropdown and uploaded list
+            addStlOption(data.name, "uploaded");
+
+            // Auto-select the uploaded file
+            stlSelect.value = data.name;
+
+            stlUploadStatus.textContent = `✅ ${data.name} uploaded!`;
+            stlUploadStatus.className = "stl-upload-status success";
+
+            // Auto-hide status after 3s
+            setTimeout(() => {
+                stlUploadStatus.style.display = "none";
+            }, 3000);
+
+            // Auto-trigger render of the uploaded model
+            renderBtn.click();
+        } catch (err) {
+            stlUploadStatus.textContent = `❌ Upload failed: ${err.message}`;
+            stlUploadStatus.className = "stl-upload-status error";
+        } finally {
+            stlUploadBtn.disabled = false;
+            stlUploadInput.value = "";
+        }
+    });
+
+    // --- Slider labels (real-time 3D update) ---
     angleSlider.addEventListener("input", () => {
         angleValue.textContent = `${angleSlider.value}°`;
         clearPresetActive();
+        if (viewMode === '3d' && viewer3d) {
+            viewer3d.setCameraFromAngles(
+                parseFloat(angleSlider.value),
+                parseFloat(pitchSlider.value)
+            );
+        }
     });
     pitchSlider.addEventListener("input", () => {
         pitchValue.textContent = `${pitchSlider.value}°`;
         clearPresetActive();
+        if (viewMode === '3d' && viewer3d) {
+            viewer3d.setCameraFromAngles(
+                parseFloat(angleSlider.value),
+                parseFloat(pitchSlider.value)
+            );
+        }
     });
 
     function clearPresetActive() {
         presetGrid.querySelectorAll(".preset-btn").forEach(b => b.classList.remove("active"));
     }
 
-    // --- Render ---
+    // --- Material change (real-time 3D update) ---
+    materialSelect.addEventListener("change", () => {
+        if (viewMode === '3d' && viewer3d) {
+            viewer3d.setMaterial(materialSelect.value);
+        }
+    });
+
+    // ===================================================================
+    //  VIEW MODE HELPERS
+    // ===================================================================
+
+    function switchToPlaceholder() {
+        viewMode = 'placeholder';
+        placeholder.style.display = "flex";
+        threejsContainer.style.display = "none";
+        canvasWrapper.style.display = "none";
+        captureBtn.style.display = "none";
+        backTo3dBtn.style.display = "none";
+        drawModeBadge.classList.remove("visible");
+        downloadBtn.style.display = "none";
+        remove3DBadge();
+    }
+
+    function switchTo3D() {
+        viewMode = '3d';
+        placeholder.style.display = "none";
+        threejsContainer.style.display = "block";
+        canvasWrapper.style.display = "none";
+        captureBtn.style.display = "flex";
+        backTo3dBtn.style.display = "none";
+        drawModeBadge.classList.remove("visible");
+        downloadBtn.style.display = "flex";
+        add3DBadge();
+        if (viewer3d) viewer3d.resize();
+    }
+
+    function switchTo2D() {
+        viewMode = '2d';
+        placeholder.style.display = "none";
+        threejsContainer.style.display = "none";
+        canvasWrapper.style.display = "block";
+        canvasWrapper.style.animation = "fadeInScale 0.5s ease-out";
+        captureBtn.style.display = "none";
+        backTo3dBtn.style.display = has3DModel ? "flex" : "none";
+        drawModeBadge.classList.add("visible");
+        downloadBtn.style.display = "flex";
+        remove3DBadge();
+    }
+
+    function add3DBadge() {
+        remove3DBadge();
+        const badge = document.createElement("div");
+        badge.className = "threejs-mode-badge";
+        badge.id = "threejs-mode-badge";
+        badge.innerHTML = '<div class="dot-3d"></div> Interactive 3D · Drag to rotate';
+        document.getElementById("render-viewport").appendChild(badge);
+    }
+    function remove3DBadge() {
+        const b = document.getElementById("threejs-mode-badge");
+        if (b) b.remove();
+    }
+
+    // ===================================================================
+    //  RENDER — Load STL into Three.js 3D Viewer
+    // ===================================================================
+
     renderBtn.addEventListener("click", async () => {
         const stlFile = stlSelect.value;
         if (!stlFile) { alert("Please select an STL model first."); return; }
 
         renderBtn.disabled = true;
-        placeholder.style.display = "none";
         loadingOverlay.style.display = "flex";
         renderInfo.textContent = "";
-        downloadBtn.style.display = "none";
-        overlayCtx.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height);
-        canvasWrapper.style.display = "none";
         clearSelection();
 
         const startTime = performance.now();
 
         try {
-            const res = await fetch("/api/render", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                    stl_file: stlFile,
-                    angle: parseFloat(angleSlider.value),
-                    pitch: parseFloat(pitchSlider.value),
-                    material: materialSelect.value,
-                    resolution: parseInt(resSelect.value),
-                }),
-            });
+            // Create viewer if needed
+            if (!viewer3d) {
+                // Wait for the Viewer3D class to be available from the module
+                let attempts = 0;
+                while (!window.Viewer3D && attempts < 50) {
+                    await new Promise(r => setTimeout(r, 100));
+                    attempts++;
+                }
+                if (!window.Viewer3D) throw new Error("Three.js viewer failed to load");
+                threejsContainer.style.display = "block";
+                viewer3d = new window.Viewer3D(threejsContainer);
+            }
 
-            const data = await res.json();
-            if (data.error) throw new Error(data.error);
+            // Load the STL file
+            const stlUrl = `/stl-files/${encodeURIComponent(stlFile)}`;
+            await viewer3d.loadSTL(stlUrl, materialSelect.value);
+            has3DModel = true;
 
-            currentImageData = data.image;
+            // Set camera from sliders
+            viewer3d.setCameraFromAngles(
+                parseFloat(angleSlider.value),
+                parseFloat(pitchSlider.value)
+            );
 
-            const img = new Image();
-            img.onload = () => {
-                renderCanvas.width  = img.naturalWidth;
-                renderCanvas.height = img.naturalHeight;
-                overlayCanvas.width  = img.naturalWidth;
-                overlayCanvas.height = img.naturalHeight;
-                renderCtx.drawImage(img, 0, 0);
-                canvasWrapper.style.display = "block";
-                canvasWrapper.style.animation = "fadeInScale 0.5s ease-out";
-                drawModeBadge.classList.add("visible");
-            };
-            img.src = data.image;
-
-            downloadBtn.style.display = "flex";
+            switchTo3D();
 
             const elapsed = ((performance.now() - startTime) / 1000).toFixed(1);
-            renderInfo.textContent = `Rendered in ${elapsed}s · ${resSelect.value}×${resSelect.value} · ${materialSelect.value}`;
+            renderInfo.textContent = `Loaded in ${elapsed}s · ${materialSelect.value} · Drag to rotate, scroll to zoom`;
         } catch (err) {
             renderInfo.textContent = `Error: ${err.message}`;
-            placeholder.style.display = "flex";
-            canvasWrapper.style.display = "none";
+            switchToPlaceholder();
         } finally {
             loadingOverlay.style.display = "none";
             renderBtn.disabled = false;
         }
     });
 
-    // --- Download ---
+    // ===================================================================
+    //  CAPTURE — Snapshot 3D view to 2D canvas for AI editing
+    // ===================================================================
+
+    captureBtn.addEventListener("click", () => {
+        if (!viewer3d || viewMode !== '3d') return;
+
+        const dataUrl = viewer3d.captureImage();
+        currentImageData = dataUrl;
+
+        const img = new Image();
+        img.onload = () => {
+            renderCanvas.width = img.naturalWidth;
+            renderCanvas.height = img.naturalHeight;
+            overlayCanvas.width = img.naturalWidth;
+            overlayCanvas.height = img.naturalHeight;
+            renderCtx.drawImage(img, 0, 0);
+
+            switchTo2D();
+            renderInfo.textContent = `Captured ${img.naturalWidth}×${img.naturalHeight} — Draw a circle around the area you want to edit`;
+        };
+        img.src = dataUrl;
+    });
+
+    // ===================================================================
+    //  BACK TO 3D
+    // ===================================================================
+
+    backTo3dBtn.addEventListener("click", () => {
+        if (!has3DModel) return;
+        clearSelection();
+        switchTo3D();
+        renderInfo.textContent = "Back to 3D view · Drag to rotate, scroll to zoom";
+    });
+
+    // ===================================================================
+    //  PRESET VIEWS — also update 3D camera in real-time
+    // ===================================================================
+    // The preset buttons are created in init(). We need to add 3D camera
+    // update to their click handler. We override via a delegated listener.
+    presetGrid.addEventListener("click", (e) => {
+        const btn = e.target.closest(".preset-btn");
+        if (!btn || !viewer3d || viewMode !== '3d') return;
+        viewer3d.setCameraFromAngles(
+            parseFloat(btn.dataset.angle),
+            parseFloat(btn.dataset.pitch)
+        );
+    });
+
+    // --- Download (works in both 3D and 2D modes) ---
     downloadBtn.addEventListener("click", () => {
-        if (!currentImageData) return;
+        let dataUrl;
+        if (viewMode === '3d' && viewer3d) {
+            dataUrl = viewer3d.captureImage();
+        } else {
+            dataUrl = currentImageData;
+        }
+        if (!dataUrl) return;
         const a = document.createElement("a");
-        a.href = currentImageData;
+        a.href = dataUrl;
         const stlName = stlSelect.value ? stlSelect.value.replace(/\.[^.]+$/, "") : "edited_image";
         a.download = `${stlName}_${Date.now()}.png`;
         a.click();
@@ -224,9 +475,9 @@ document.addEventListener("DOMContentLoaded", () => {
     //  OPEN IMAGE — Load any image from device into the center viewport
     // ===================================================================
 
-    const openImageBtn   = document.getElementById("open-image-btn");
+    const openImageBtn = document.getElementById("open-image-btn");
     const openImageInput = document.getElementById("open-image-input");
-    const openImageName  = document.getElementById("open-image-name");
+    const openImageName = document.getElementById("open-image-name");
 
     openImageBtn.addEventListener("click", () => openImageInput.click());
 
@@ -241,19 +492,18 @@ document.addEventListener("DOMContentLoaded", () => {
 
             const img = new Image();
             img.onload = () => {
-                renderCanvas.width  = img.naturalWidth;
+                renderCanvas.width = img.naturalWidth;
                 renderCanvas.height = img.naturalHeight;
-                overlayCanvas.width  = img.naturalWidth;
+                overlayCanvas.width = img.naturalWidth;
                 overlayCanvas.height = img.naturalHeight;
                 renderCtx.drawImage(img, 0, 0);
 
                 currentImageData = dataUrl;
 
-                placeholder.style.display = "none";
-                canvasWrapper.style.display = "block";
-                canvasWrapper.style.animation = "fadeInScale 0.5s ease-out";
-                downloadBtn.style.display = "flex";
-                drawModeBadge.classList.add("visible");
+                // Switch to 2D mode (hide 3D if active)
+                switchTo2D();
+                // Don't show back-to-3D for opened images
+                backTo3dBtn.style.display = "none";
 
                 renderInfo.textContent = `Loaded: ${file.name} · ${img.naturalWidth}×${img.naturalHeight}`;
             };
@@ -278,6 +528,28 @@ document.addEventListener("DOMContentLoaded", () => {
         outlineColor = outlineColorInput.value;
     });
     outlineColorInput.addEventListener("click", (e) => e.stopPropagation());
+
+    /**
+     * Downscale a canvas to maxDim and return a JPEG data URL.
+     * This reduces payload size dramatically for the AI API.
+     */
+    function downscaleCanvasForAI(sourceCanvas, maxDim = 1024) {
+        const sw = sourceCanvas.width;
+        const sh = sourceCanvas.height;
+        if (sw <= maxDim && sh <= maxDim) {
+            // Already small enough — just convert to JPEG
+            return sourceCanvas.toDataURL("image/jpeg", 0.85);
+        }
+        const scale = maxDim / Math.max(sw, sh);
+        const dw = Math.round(sw * scale);
+        const dh = Math.round(sh * scale);
+        const tmpCanvas = document.createElement("canvas");
+        tmpCanvas.width = dw;
+        tmpCanvas.height = dh;
+        const tmpCtx = tmpCanvas.getContext("2d");
+        tmpCtx.drawImage(sourceCanvas, 0, 0, dw, dh);
+        return tmpCanvas.toDataURL("image/jpeg", 0.85);
+    }
 
     function getCanvasCoords(e) {
         const rect = overlayCanvas.getBoundingClientRect();
@@ -487,6 +759,9 @@ document.addEventListener("DOMContentLoaded", () => {
         colorPresets.querySelectorAll(".color-swatch").forEach(s => s.classList.remove("selected"));
         swatch.classList.add("selected");
         selectedColor = { hex: swatch.dataset.color, name: swatch.dataset.name };
+        // Deselect any stone when a color is picked
+        selectedStone = null;
+        document.querySelectorAll(".stone-swatch").forEach(s => s.classList.remove("selected"));
         applyEditBtn.disabled = false;
     });
 
@@ -495,7 +770,76 @@ document.addEventListener("DOMContentLoaded", () => {
         colorHexLabel.textContent = hex;
         colorPresets.querySelectorAll(".color-swatch").forEach(s => s.classList.remove("selected"));
         selectedColor = { hex, name: hex };
+        // Deselect any stone when a custom color is picked
+        selectedStone = null;
+        document.querySelectorAll(".stone-swatch").forEach(s => s.classList.remove("selected"));
         applyEditBtn.disabled = false;
+    });
+
+
+    // ===================================================================
+    //  STONE SELECTION
+    // ===================================================================
+
+    const stonePresets = document.getElementById("stone-presets");
+    const stoneBrowseBtn = document.getElementById("stone-browse-btn");
+    const stoneUploadInput = document.getElementById("stone-upload-input");
+    const stoneUploadPreview = document.getElementById("stone-upload-preview");
+    const stoneUploadThumb = document.getElementById("stone-upload-thumb");
+    const stoneUploadName = document.getElementById("stone-upload-name");
+    const stoneUploadRemove = document.getElementById("stone-upload-remove");
+
+    // Preset stone click
+    stonePresets.addEventListener("click", (e) => {
+        const swatch = e.target.closest(".stone-swatch");
+        if (!swatch) return;
+        stonePresets.querySelectorAll(".stone-swatch").forEach(s => s.classList.remove("selected"));
+        swatch.classList.add("selected");
+        selectedStone = { name: swatch.dataset.stone };
+        // Deselect color when a stone is picked
+        selectedColor = null;
+        colorPresets.querySelectorAll(".color-swatch").forEach(s => s.classList.remove("selected"));
+        // Clear custom stone preview if any
+        customStoneB64 = null;
+        stoneUploadPreview.style.display = "none";
+        applyEditBtn.disabled = false;
+    });
+
+    // Browse custom stone image
+    stoneBrowseBtn.addEventListener("click", () => stoneUploadInput.click());
+
+    stoneUploadInput.addEventListener("change", () => {
+        const file = stoneUploadInput.files[0];
+        if (!file) return;
+
+        const reader = new FileReader();
+        reader.onload = (e) => {
+            customStoneB64 = e.target.result;
+            selectedStone = { name: "custom", imageB64: customStoneB64 };
+
+            // Deselect color & preset stones
+            selectedColor = null;
+            colorPresets.querySelectorAll(".color-swatch").forEach(s => s.classList.remove("selected"));
+            stonePresets.querySelectorAll(".stone-swatch").forEach(s => s.classList.remove("selected"));
+
+            // Show preview
+            stoneUploadThumb.src = customStoneB64;
+            stoneUploadName.textContent = file.name;
+            stoneUploadPreview.style.display = "flex";
+            applyEditBtn.disabled = false;
+        };
+        reader.readAsDataURL(file);
+        stoneUploadInput.value = "";
+    });
+
+    // Remove custom stone
+    stoneUploadRemove.addEventListener("click", () => {
+        customStoneB64 = null;
+        if (selectedStone && selectedStone.name === "custom") {
+            selectedStone = null;
+            applyEditBtn.disabled = true;
+        }
+        stoneUploadPreview.style.display = "none";
     });
 
 
@@ -504,7 +848,7 @@ document.addEventListener("DOMContentLoaded", () => {
     // ===================================================================
 
     applyEditBtn.addEventListener("click", async () => {
-        if (!hasSelection || !selectedColor || !currentImageData) return;
+        if (!hasSelection || (!selectedColor && !selectedStone) || !currentImageData) return;
 
         applyEditBtn.disabled = true;
         aiProcessing.style.display = "flex";
@@ -535,18 +879,38 @@ document.addEventListener("DOMContentLoaded", () => {
             octx.lineWidth = 4;
             octx.stroke();
 
-            const outlinedImageB64 = outlineCanvas.toDataURL("image/png");
+            // Downscale + JPEG compress for faster API transfer & processing
+            const outlinedImageB64 = downscaleCanvasForAI(outlineCanvas, 1024);
 
-            const res = await fetch("/api/edit-region", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
+            let res;
+            if (selectedStone) {
+                // --- Stone replacement mode ---
+                const payload = {
                     image_base64: outlinedImageB64,
-                    target_color_hex: selectedColor.hex,
-                    target_color_name: selectedColor.name,
+                    stone_name: selectedStone.name,
                     outline_color: outlineColor,
-                }),
-            });
+                };
+                if (selectedStone.imageB64) {
+                    payload.stone_image_base64 = selectedStone.imageB64;
+                }
+                res = await fetch("/api/edit-stone", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(payload),
+                });
+            } else {
+                // --- Color change mode ---
+                res = await fetch("/api/edit-region", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        image_base64: outlinedImageB64,
+                        target_color_hex: selectedColor.hex,
+                        target_color_name: selectedColor.name,
+                        outline_color: outlineColor,
+                    }),
+                });
+            }
 
             const data = await res.json();
             if (data.error) throw new Error(data.error);
@@ -562,7 +926,8 @@ document.addEventListener("DOMContentLoaded", () => {
                     overlayCanvas.height = img.naturalHeight;
                     renderCtx.drawImage(img, 0, 0);
                     overlayCtx.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height);
-                    renderInfo.textContent = `✨ Color changed to ${selectedColor.name} successfully!`;
+                    const label = selectedStone ? `stone → ${selectedStone.name}` : `color → ${selectedColor.name}`;
+                    renderInfo.textContent = `✨ Changed ${label} successfully!`;
                 };
                 img.src = data.edited_image;
                 clearSelection();
@@ -590,10 +955,14 @@ document.addEventListener("DOMContentLoaded", () => {
         drawingPath = null;
         drawPoints = [];
         selectedColor = null;
+        selectedStone = null;
+        customStoneB64 = null;
         stopMarchingAnts();
         overlayCtx.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height);
         editPanel.style.display = "none";
         colorPresets.querySelectorAll(".color-swatch").forEach(s => s.classList.remove("selected"));
+        document.querySelectorAll(".stone-swatch").forEach(s => s.classList.remove("selected"));
+        if (stoneUploadPreview) stoneUploadPreview.style.display = "none";
         applyEditBtn.disabled = true;
         if (currentImageData) {
             drawModeBadge.classList.add("visible");
