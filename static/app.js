@@ -11,6 +11,8 @@ document.addEventListener("DOMContentLoaded", () => {
     const pitchSlider = document.getElementById("pitch-slider");
     const angleValue = document.getElementById("angle-value");
     const pitchValue = document.getElementById("pitch-value");
+    const sizeSlider = document.getElementById("size-slider");
+    const sizeValue = document.getElementById("size-value");
     const resSelect = document.getElementById("res-select");
     const renderBtn = document.getElementById("render-btn");
     const downloadBtn = document.getElementById("download-btn");
@@ -241,6 +243,16 @@ document.addEventListener("DOMContentLoaded", () => {
             );
         }
     });
+    sizeSlider.addEventListener("input", () => {
+        sizeValue.textContent = `${sizeSlider.value}%`;
+        const scaleFactor = parseFloat(sizeSlider.value) / 100;
+        if (viewMode === '3d' && viewer3d) {
+            viewer3d.setScale(scaleFactor);
+        } else if (viewMode === '2d') {
+            canvasWrapper.style.transform = `scale(${scaleFactor})`;
+            canvasWrapper.style.transformOrigin = 'center center';
+        }
+    });
 
     function clearPresetActive() {
         presetGrid.querySelectorAll(".preset-btn").forEach(b => b.classList.remove("active"));
@@ -274,6 +286,7 @@ document.addEventListener("DOMContentLoaded", () => {
         placeholder.style.display = "none";
         threejsContainer.style.display = "block";
         canvasWrapper.style.display = "none";
+        canvasWrapper.style.transform = '';
         captureBtn.style.display = "flex";
         backTo3dBtn.style.display = "none";
         drawModeBadge.classList.remove("visible");
@@ -288,6 +301,10 @@ document.addEventListener("DOMContentLoaded", () => {
         threejsContainer.style.display = "none";
         canvasWrapper.style.display = "block";
         canvasWrapper.style.animation = "fadeInScale 0.5s ease-out";
+        // Apply current size scale
+        const scaleFactor = parseFloat(sizeSlider.value) / 100;
+        canvasWrapper.style.transform = `scale(${scaleFactor})`;
+        canvasWrapper.style.transformOrigin = 'center center';
         captureBtn.style.display = "none";
         backTo3dBtn.style.display = has3DModel ? "flex" : "none";
         drawModeBadge.classList.add("visible");
@@ -347,6 +364,9 @@ document.addEventListener("DOMContentLoaded", () => {
                 parseFloat(angleSlider.value),
                 parseFloat(pitchSlider.value)
             );
+
+            // Apply size from slider
+            viewer3d.setScale(parseFloat(sizeSlider.value) / 100);
 
             switchTo3D();
 
@@ -410,11 +430,26 @@ document.addEventListener("DOMContentLoaded", () => {
         );
     });
 
-    // --- Download (works in both 3D and 2D modes) ---
+    // --- Download (works in both 3D and 2D modes, respects size slider) ---
     downloadBtn.addEventListener("click", () => {
         let dataUrl;
         if (viewMode === '3d' && viewer3d) {
             dataUrl = viewer3d.captureImage();
+        } else if (viewMode === '2d' && currentImageData) {
+            // Apply size scaling to the exported image
+            const scaleFactor = parseFloat(sizeSlider.value) / 100;
+            if (Math.abs(scaleFactor - 1.0) > 0.01) {
+                const tmpCanvas = document.createElement('canvas');
+                const sw = renderCanvas.width;
+                const sh = renderCanvas.height;
+                tmpCanvas.width = Math.round(sw * scaleFactor);
+                tmpCanvas.height = Math.round(sh * scaleFactor);
+                const tmpCtx = tmpCanvas.getContext('2d');
+                tmpCtx.drawImage(renderCanvas, 0, 0, tmpCanvas.width, tmpCanvas.height);
+                dataUrl = tmpCanvas.toDataURL('image/png');
+            } else {
+                dataUrl = currentImageData;
+            }
         } else {
             dataUrl = currentImageData;
         }

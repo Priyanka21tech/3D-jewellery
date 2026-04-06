@@ -196,6 +196,12 @@ class Viewer3D {
         this.currentMaterialName = name;
     }
 
+    /* ========== Set Scale (Size) ========== */
+    setScale(factor) {
+        if (!this.mesh) return;
+        this.mesh.scale.setScalar(factor);
+    }
+
     /* ========== Camera ========== */
     setCameraFromAngles(angleDeg, pitchDeg) {
         this._fitCamera(angleDeg, pitchDeg);
