@@ -56,6 +56,10 @@ document.addEventListener("DOMContentLoaded", () => {
     const captureBtn = document.getElementById("capture-btn");
     const backTo3dBtn = document.getElementById("back-to-3d-btn");
 
+    // --- 3D Part Selection & Instant Color Change ---
+    let colorPickerPopup = null;
+    let selectedPart3D = null;
+
     // --- Drawing state ---
     let isDrawing = false;
     let drawPoints = [];
@@ -341,6 +345,9 @@ document.addEventListener("DOMContentLoaded", () => {
         renderInfo.textContent = "";
         clearSelection();
 
+        // Yield to let the spinner actually render before heavy work
+        await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+
         const startTime = performance.now();
 
         try {
@@ -359,8 +366,19 @@ document.addEventListener("DOMContentLoaded", () => {
 
             // Load the STL file
             const stlUrl = `/stl-files/${encodeURIComponent(stlFile)}`;
-            await viewer3d.loadSTL(stlUrl, materialSelect.value);
+            await viewer3d.loadSTL(stlUrl, materialSelect.value, true); // true = separate parts
             has3DModel = true;
+
+            // Setup part selection callback
+            viewer3d.onPartSelected = (part) => {
+                if (part) {
+                    selectedPart3D = part;
+                    showColorPickerPopup(part);
+                } else {
+                    selectedPart3D = null;
+                    hideColorPickerPopup();
+                }
+            };
 
             // Set camera from sliders
             viewer3d.setCameraFromAngles(
@@ -385,11 +403,113 @@ document.addEventListener("DOMContentLoaded", () => {
     });
 
     // ===================================================================
+    //  3D COLOR PICKER POPUP — Instant color change on click
+    // ===================================================================
+
+    function showColorPickerPopup(part) {
+        hideColorPickerPopup();
+
+        colorPickerPopup = document.createElement('div');
+        colorPickerPopup.className = 'color-picker-popup';
+        colorPickerPopup.innerHTML = `
+            <div class="color-picker-header">
+                <span class="color-picker-title">🎨 ${part.userData.partName || 'Part'}</span>
+                <button class="color-picker-close">✕</button>
+            </div>
+            <div class="color-picker-swatches">
+                <button class="color-swatch-3d" data-color="#FFD700" style="background: #FFD700" title="Gold"></button>
+                <button class="color-swatch-3d" data-color="#C0C0C0" style="background: #C0C0C0" title="Silver"></button>
+                <button class="color-swatch-3d" data-color="#B87333" style="background: #B87333" title="Copper"></button>
+                <button class="color-swatch-3d" data-color="#E0115F" style="background: #E0115F" title="Ruby Red"></button>
+                <button class="color-swatch-3d" data-color="#0F52BA" style="background: #0F52BA" title="Sapphire Blue"></button>
+                <button class="color-swatch-3d" data-color="#50C878" style="background: #50C878" title="Emerald Green"></button>
+                <button class="color-swatch-3d" data-color="#9966CC" style="background: #9966CC" title="Amethyst"></button>
+                <button class="color-swatch-3d" data-color="#FF6B9D" style="background: #FF6B9D" title="Pink"></button>
+                <button class="color-swatch-3d" data-color="#2C3E50" style="background: #2C3E50" title="Black"></button>
+                <button class="color-swatch-3d" data-color="#ECF0F1" style="background: #ECF0F1" title="White"></button>
+                <button class="color-swatch-3d" data-color="#E67E22" style="background: #E67E22" title="Orange"></button>
+                <button class="color-swatch-3d" data-color="#1ABC9C" style="background: #1ABC9C" title="Teal"></button>
+            </div>
+            <div class="color-picker-custom">
+                <label>Custom:</label>
+                <input type="color" class="color-picker-input" value="#a78bfa">
+                <button class="color-picker-apply">Apply</button>
+            </div>
+        `;
+
+        document.body.appendChild(colorPickerPopup);
+
+        // Position near the viewport center
+        setTimeout(() => {
+            colorPickerPopup.style.opacity = '1';
+            colorPickerPopup.style.transform = 'translate(-50%, -50%) scale(1)';
+        }, 10);
+
+        // Close button
+        colorPickerPopup.querySelector('.color-picker-close').addEventListener('click', () => {
+            hideColorPickerPopup();
+            if (viewer3d) viewer3d._deselectPart();
+        });
+
+        // Preset color swatches - instant change
+        colorPickerPopup.querySelectorAll('.color-swatch-3d').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const color = btn.dataset.color;
+                if (viewer3d && selectedPart3D) {
+                    viewer3d.setPartColor(parseInt(color.replace('#', '0x')));
+                    renderInfo.textContent = `✨ Changed ${selectedPart3D.userData.partName} to ${btn.title} instantly!`;
+                }
+            });
+        });
+
+        // Custom color picker
+        const customInput = colorPickerPopup.querySelector('.color-picker-input');
+        const applyBtn = colorPickerPopup.querySelector('.color-picker-apply');
+
+        customInput.addEventListener('input', () => {
+            if (viewer3d && selectedPart3D) {
+                viewer3d.setPartColor(parseInt(customInput.value.replace('#', '0x')));
+            }
+        });
+
+        applyBtn.addEventListener('click', () => {
+            if (viewer3d && selectedPart3D) {
+                viewer3d.setPartColor(parseInt(customInput.value.replace('#', '0x')));
+                renderInfo.textContent = `✨ Changed ${selectedPart3D.userData.partName} to ${customInput.value} instantly!`;
+            }
+        });
+    }
+
+    function hideColorPickerPopup() {
+        if (colorPickerPopup) {
+            colorPickerPopup.style.opacity = '0';
+            colorPickerPopup.style.transform = 'translate(-50%, -50%) scale(0.9)';
+            setTimeout(() => {
+                if (colorPickerPopup && colorPickerPopup.parentNode) {
+                    colorPickerPopup.remove();
+                }
+                colorPickerPopup = null;
+            }, 200);
+        }
+    }
+
+    // Close popup when clicking outside
+    document.addEventListener('click', (e) => {
+        if (colorPickerPopup && !colorPickerPopup.contains(e.target) && !threejsContainer.contains(e.target)) {
+            hideColorPickerPopup();
+            if (viewer3d) viewer3d._deselectPart();
+        }
+    });
+
+    // ===================================================================
     //  CAPTURE — Snapshot 3D view to 2D canvas for AI editing
     // ===================================================================
 
     captureBtn.addEventListener("click", () => {
         if (!viewer3d || viewMode !== '3d') return;
+
+        hideColorPickerPopup();
+        if (viewer3d) viewer3d._deselectPart();
 
         const dataUrl = viewer3d.captureImage();
         currentImageData = dataUrl;
