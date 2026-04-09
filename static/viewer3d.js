@@ -228,6 +228,28 @@ class Viewer3D {
         return this.renderer.domElement.toDataURL('image/png');
     }
 
+    /* ========== Capture from a Specific Angle ========== */
+    captureFromAngle(angleDeg, pitchDeg) {
+        // Save current camera state
+        const savedPos = this.camera.position.clone();
+        const savedTarget = this.controls.target.clone();
+
+        // Move camera to the requested pose
+        this._fitCamera(angleDeg, pitchDeg);
+
+        // Render and capture
+        this.renderer.render(this.scene, this.camera);
+        const dataUrl = this.renderer.domElement.toDataURL('image/png');
+
+        // Restore original camera position
+        this.camera.position.copy(savedPos);
+        this.controls.target.copy(savedTarget);
+        this.camera.lookAt(savedTarget);
+        this.controls.update();
+
+        return dataUrl;
+    }
+
     /* ========== Resize ========== */
     resize() {
         const w = this.container.clientWidth;

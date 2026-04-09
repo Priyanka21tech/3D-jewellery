@@ -275,6 +275,7 @@ document.addEventListener("DOMContentLoaded", () => {
         threejsContainer.style.display = "none";
         canvasWrapper.style.display = "none";
         captureBtn.style.display = "none";
+        document.getElementById("six-poses-btn").style.display = "none";
         backTo3dBtn.style.display = "none";
         drawModeBadge.classList.remove("visible");
         downloadBtn.style.display = "none";
@@ -288,6 +289,7 @@ document.addEventListener("DOMContentLoaded", () => {
         canvasWrapper.style.display = "none";
         canvasWrapper.style.transform = '';
         captureBtn.style.display = "flex";
+        document.getElementById("six-poses-btn").style.display = "flex";
         backTo3dBtn.style.display = "none";
         drawModeBadge.classList.remove("visible");
         downloadBtn.style.display = "flex";
@@ -306,6 +308,7 @@ document.addEventListener("DOMContentLoaded", () => {
         canvasWrapper.style.transform = `scale(${scaleFactor})`;
         canvasWrapper.style.transformOrigin = 'center center';
         captureBtn.style.display = "none";
+        document.getElementById("six-poses-btn").style.display = "none";
         backTo3dBtn.style.display = has3DModel ? "flex" : "none";
         drawModeBadge.classList.add("visible");
         downloadBtn.style.display = "flex";
@@ -414,6 +417,108 @@ document.addEventListener("DOMContentLoaded", () => {
         clearSelection();
         switchTo3D();
         renderInfo.textContent = "Back to 3D view · Drag to rotate, scroll to zoom";
+    });
+
+    // ===================================================================
+    //  6 POSES — Capture 6 camera angles and display in a modal
+    // ===================================================================
+
+    const sixPosesBtn = document.getElementById("six-poses-btn");
+    const sixPosesModal = document.getElementById("six-poses-modal");
+    const sixPosesGrid = document.getElementById("six-poses-grid");
+    const sixPosesClose = document.getElementById("six-poses-close");
+    const sixPosesBackdrop = sixPosesModal.querySelector(".six-poses-modal-backdrop");
+    const sixPosesDownloadAll = document.getElementById("six-poses-download-all");
+
+    const SIX_POSES = [
+        { name: "Front", icon: "🔲", angle: 0, pitch: 0 },
+        { name: "Back", icon: "🔳", angle: 180, pitch: 0 },
+        { name: "Right", icon: "▶️", angle: 270, pitch: 0 },
+        { name: "Left", icon: "◀️", angle: 90, pitch: 0 },
+        { name: "Perspective", icon: "🔷", angle: 45, pitch: 30 },
+        { name: "Top", icon: "🔝", angle: 0, pitch: 89 },
+    ];
+
+    let capturedPoses = []; // { name, dataUrl }
+
+    sixPosesBtn.addEventListener("click", () => {
+        if (!viewer3d || viewMode !== '3d' || !has3DModel) return;
+
+        // Show modal with loading state
+        sixPosesModal.classList.add("open");
+        sixPosesGrid.innerHTML = `
+            <div class="poses-loading">
+                <div class="spinner"></div>
+                <p>Capturing 6 poses…</p>
+            </div>
+        `;
+
+        // Use requestAnimationFrame to let the modal render first
+        requestAnimationFrame(() => {
+            capturedPoses = [];
+
+            // Capture each pose
+            SIX_POSES.forEach(pose => {
+                const dataUrl = viewer3d.captureFromAngle(pose.angle, pose.pitch);
+                capturedPoses.push({ name: pose.name, dataUrl });
+            });
+
+            // Build the grid cards
+            sixPosesGrid.innerHTML = "";
+            SIX_POSES.forEach((pose, i) => {
+                const card = document.createElement("div");
+                card.className = "pose-card";
+                card.innerHTML = `
+                    <img class="pose-card-image" src="${capturedPoses[i].dataUrl}" alt="${pose.name} view" />
+                    <div class="pose-card-footer">
+                        <span class="pose-card-label">
+                            <span class="pose-icon">${pose.icon}</span>${pose.name}
+                        </span>
+                        <button class="pose-card-download" title="Download ${pose.name}">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4" />
+                                <polyline points="7 10 12 15 17 10" />
+                                <line x1="12" y1="15" x2="12" y2="3" />
+                            </svg>
+                        </button>
+                    </div>
+                `;
+                // Per-card download
+                card.querySelector(".pose-card-download").addEventListener("click", () => {
+                    downloadPoseImage(capturedPoses[i].dataUrl, pose.name);
+                });
+                sixPosesGrid.appendChild(card);
+            });
+
+            renderInfo.textContent = "6-pose views captured successfully!";
+        });
+    });
+
+    function downloadPoseImage(dataUrl, poseName) {
+        const stlName = stlSelect.value ? stlSelect.value.replace(/\.[^.]+$/, "") : "model";
+        const a = document.createElement("a");
+        a.href = dataUrl;
+        a.download = `${stlName}_${poseName.toLowerCase()}_${Date.now()}.png`;
+        a.click();
+    }
+
+    // Download all 6 poses
+    sixPosesDownloadAll.addEventListener("click", () => {
+        if (capturedPoses.length === 0) return;
+        capturedPoses.forEach(p => downloadPoseImage(p.dataUrl, p.name));
+    });
+
+    // Close modal
+    function closePosesModal() {
+        sixPosesModal.classList.remove("open");
+    }
+    sixPosesClose.addEventListener("click", closePosesModal);
+    sixPosesBackdrop.addEventListener("click", closePosesModal);
+    document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && sixPosesModal.classList.contains("open")) {
+            closePosesModal();
+        }
     });
 
     // ===================================================================

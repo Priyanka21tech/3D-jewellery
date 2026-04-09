@@ -1620,3 +1620,331 @@ input[type="color"]:hover::-webkit-color-swatch {
 #overlay-canvas.drawing-mode {
     cursor: crosshair;
 }
+
+/* ===================================================
+   6 Poses – Button & Modal
+   =================================================== */
+
+/* ---------- 6 Poses Trigger Button ---------- */
+.six-poses-btn {
+    position: absolute;
+    bottom: 16px;
+    right: 200px;
+    z-index: 15;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 20px;
+    background: linear-gradient(135deg, #38bdf8 0%, #a78bfa 100%);
+    color: #fff;
+    border: none;
+    border-radius: 100px;
+    font-family: var(--font);
+    font-size: 0.82rem;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 4px 20px rgba(56, 189, 248, 0.3);
+    transition: all var(--transition);
+    animation: fadeInScale 0.4s ease-out;
+}
+
+.six-poses-btn:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 6px 28px rgba(56, 189, 248, 0.5);
+}
+
+.six-poses-btn:active {
+    transform: translateY(0);
+}
+
+/* ---------- 6 Poses Modal Overlay ---------- */
+.six-poses-modal {
+    display: none;
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    align-items: center;
+    justify-content: center;
+}
+
+.six-poses-modal.open {
+    display: flex;
+}
+
+.six-poses-modal-backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgba(6, 8, 14, 0.88);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    animation: posesFadeIn 0.3s ease-out;
+}
+
+.six-poses-modal-content {
+    position: relative;
+    z-index: 1;
+    width: 92vw;
+    max-width: 1300px;
+    max-height: 92vh;
+    overflow-y: auto;
+    background: rgba(18, 20, 30, 0.92);
+    border: 1px solid rgba(167, 139, 250, 0.18);
+    border-radius: var(--radius-lg);
+    box-shadow: 0 24px 80px rgba(0, 0, 0, 0.6), 0 0 60px rgba(167, 139, 250, 0.08);
+    padding: 32px;
+    animation: posesSlideUp 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.six-poses-modal-content::-webkit-scrollbar {
+    width: 6px;
+}
+
+.six-poses-modal-content::-webkit-scrollbar-thumb {
+    background: rgba(167, 139, 250, 0.3);
+    border-radius: 100px;
+}
+
+@keyframes posesFadeIn {
+    from {
+        opacity: 0;
+    }
+
+    to {
+        opacity: 1;
+    }
+}
+
+@keyframes posesSlideUp {
+    from {
+        opacity: 0;
+        transform: translateY(30px) scale(0.96);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
+/* ---------- Modal Header ---------- */
+.six-poses-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 24px;
+}
+
+.six-poses-title {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 1.25rem;
+    font-weight: 800;
+    background: var(--accent-gradient);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+    letter-spacing: -0.02em;
+}
+
+.six-poses-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.btn-poses-action {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 18px;
+    background: var(--accent-gradient);
+    color: #fff;
+    border: none;
+    border-radius: 100px;
+    font-family: var(--font);
+    font-size: 0.78rem;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 4px 16px var(--accent-glow);
+    transition: all var(--transition);
+}
+
+.btn-poses-action:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 6px 24px rgba(167, 139, 250, 0.45);
+}
+
+.btn-poses-close {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 38px;
+    height: 38px;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid var(--border);
+    border-radius: 50%;
+    color: var(--text-secondary);
+    cursor: pointer;
+    transition: all var(--transition);
+}
+
+.btn-poses-close:hover {
+    background: rgba(239, 68, 68, 0.15);
+    border-color: rgba(239, 68, 68, 0.4);
+    color: var(--danger);
+    transform: rotate(90deg);
+}
+
+/* ---------- 6-Pose Grid ---------- */
+.six-poses-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 16px;
+}
+
+/* ---------- Pose Card ---------- */
+.pose-card {
+    position: relative;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+    transition: all var(--transition);
+    animation: poseCardIn 0.5s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+.pose-card:nth-child(1) {
+    animation-delay: 0.05s;
+}
+
+.pose-card:nth-child(2) {
+    animation-delay: 0.1s;
+}
+
+.pose-card:nth-child(3) {
+    animation-delay: 0.15s;
+}
+
+.pose-card:nth-child(4) {
+    animation-delay: 0.2s;
+}
+
+.pose-card:nth-child(5) {
+    animation-delay: 0.25s;
+}
+
+.pose-card:nth-child(6) {
+    animation-delay: 0.3s;
+}
+
+@keyframes poseCardIn {
+    from {
+        opacity: 0;
+        transform: translateY(16px) scale(0.95);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
+.pose-card:hover {
+    border-color: rgba(167, 139, 250, 0.35);
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+    transform: translateY(-2px);
+}
+
+.pose-card-image {
+    width: 100%;
+    aspect-ratio: 1 / 1;
+    object-fit: contain;
+    background: #ffffff;
+    display: block;
+}
+
+.pose-card-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 14px;
+    background: rgba(0, 0, 0, 0.25);
+    border-top: 1px solid var(--border);
+}
+
+.pose-card-label {
+    font-size: 0.78rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-secondary);
+}
+
+.pose-card-label .pose-icon {
+    margin-right: 6px;
+    font-size: 0.9rem;
+}
+
+.pose-card-download {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    background: rgba(167, 139, 250, 0.12);
+    border: 1px solid rgba(167, 139, 250, 0.2);
+    border-radius: 50%;
+    color: var(--accent);
+    cursor: pointer;
+    transition: all var(--transition);
+}
+
+.pose-card-download:hover {
+    background: var(--accent-gradient);
+    color: #fff;
+    border-color: transparent;
+    transform: scale(1.1);
+}
+
+/* ---------- Poses loading spinner ---------- */
+.poses-loading {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+    padding: 60px 0;
+    color: var(--text-secondary);
+    font-size: 0.88rem;
+    font-weight: 500;
+}
+
+.poses-loading .spinner {
+    width: 36px;
+    height: 36px;
+}
+
+/* ---------- Responsive for smaller screens ---------- */
+@media (max-width: 900px) {
+    .six-poses-grid {
+        grid-template-columns: repeat(2, 1fr);
+    }
+
+    .six-poses-modal-content {
+        width: 96vw;
+        padding: 20px;
+    }
+
+    .six-poses-btn {
+        right: auto;
+        left: 16px;
+        bottom: 62px;
+    }
+}
+
+@media (max-width: 550px) {
+    .six-poses-grid {
+        grid-template-columns: 1fr;
+    }
+}

@@ -195,6 +195,17 @@
                     </svg>
                     <span>Capture for Editing</span>
                 </button>
+                <!-- 6 Poses button (3D mode) -->
+                <button id="six-poses-btn" class="six-poses-btn" style="display:none;">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                        stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="3" y="3" width="7" height="7" rx="1" />
+                        <rect x="14" y="3" width="7" height="7" rx="1" />
+                        <rect x="3" y="14" width="7" height="7" rx="1" />
+                        <rect x="14" y="14" width="7" height="7" rx="1" />
+                    </svg>
+                    <span>6 Poses</span>
+                </button>
                 <!-- Back to 3D button (2D edit mode) -->
                 <button id="back-to-3d-btn" class="back-to-3d-btn" style="display:none;">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
@@ -420,6 +431,46 @@
             </div>
         </aside>
     </main>
+
+    <!-- ====== 6 Poses Modal Overlay ====== -->
+    <div id="six-poses-modal" class="six-poses-modal">
+        <div class="six-poses-modal-backdrop"></div>
+        <div class="six-poses-modal-content">
+            <div class="six-poses-header">
+                <h2 class="six-poses-title">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="url(#grad)" stroke-width="2"
+                        stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="3" y="3" width="7" height="7" rx="1" />
+                        <rect x="14" y="3" width="7" height="7" rx="1" />
+                        <rect x="3" y="14" width="7" height="7" rx="1" />
+                        <rect x="14" y="14" width="7" height="7" rx="1" />
+                    </svg>
+                    6-Pose View
+                </h2>
+                <div class="six-poses-header-actions">
+                    <button id="six-poses-download-all" class="btn-poses-action" title="Download all poses">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                            stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4" />
+                            <polyline points="7 10 12 15 17 10" />
+                            <line x1="12" y1="15" x2="12" y2="3" />
+                        </svg>
+                        Download All
+                    </button>
+                    <button id="six-poses-close" class="btn-poses-close" title="Close">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                            stroke-width="2" stroke-linecap="round">
+                            <line x1="18" y1="6" x2="6" y2="18" />
+                            <line x1="6" y1="6" x2="18" y2="18" />
+                        </svg>
+                    </button>
+                </div>
+            </div>
+            <div id="six-poses-grid" class="six-poses-grid">
+                <!-- 6 pose cards will be injected here by JS -->
+            </div>
+        </div>
+    </div>
 
     <script type="module" src="/static/viewer3d.js"></script>
     <script src="/static/app.js"></script>
