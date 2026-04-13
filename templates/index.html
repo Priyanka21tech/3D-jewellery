@@ -239,6 +239,104 @@
 
         <!-- ====== RIGHT PANEL – Edit Options + Uploads ====== -->
         <aside id="panel-right" class="glass-panel">
+
+            <!-- ===== Parts Manager Panel (shown when 3D model loaded) ===== -->
+            <div id="parts-manager" class="parts-manager" style="display:none;">
+                <h2 class="panel-title">
+                    <span class="panel-icon">🧩</span> Parts Manager
+                    <span id="parts-count-badge" class="parts-count-badge">0</span>
+                </h2>
+
+                <!-- Blender Separation Option -->
+                <div id="blender-section" class="blender-section">
+                    <div class="blender-status-row">
+                        <div class="blender-indicator" id="blender-indicator">
+                            <span class="blender-dot"></span>
+                            <span id="blender-status-text">Checking…</span>
+                        </div>
+                    </div>
+                    <button id="blender-separate-btn" class="btn-blender-separate" disabled>
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                            stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <circle cx="12" cy="12" r="10" />
+                            <path d="M8 12h8" />
+                            <path d="M12 8v8" />
+                        </svg>
+                        <span>Separate with Blender</span>
+                    </button>
+                    <div id="blender-progress" class="blender-progress" style="display:none;">
+                        <div class="blender-progress-bar">
+                            <div class="blender-progress-fill"></div>
+                        </div>
+                        <span id="blender-progress-text">Processing…</span>
+                    </div>
+                </div>
+
+                <!-- Separation Mode Toggle -->
+                <div class="separation-mode-row">
+                    <label class="separation-mode-label">Separation Mode</label>
+                    <div class="separation-mode-buttons">
+                        <button class="sep-mode-btn active" data-mode="auto" title="Auto-detect parts">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                stroke-width="2">
+                                <path d="M12 2L2 7l10 5 10-5-10-5z" />
+                                <path d="M2 17l10 5 10-5" />
+                            </svg>
+                            Auto
+                        </button>
+                        <button class="sep-mode-btn" data-mode="height" title="Split by height zones">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                stroke-width="2">
+                                <path d="M3 3v18h18" />
+                                <path d="M7 16l4-8 4 6 4-12" />
+                            </svg>
+                            Height
+                        </button>
+                        <button class="sep-mode-btn" data-mode="blender" title="Use Blender (best results)">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                stroke-width="2">
+                                <circle cx="12" cy="12" r="10" />
+                                <path d="M12 6v6l4 2" />
+                            </svg>
+                            Blender
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Parts List -->
+                <div id="parts-list" class="parts-list">
+                    <!-- Parts cards will be injected here by JS -->
+                    <div class="parts-list-empty">
+                        <p>Load a 3D model to see parts</p>
+                    </div>
+                </div>
+
+                <!-- Quick Actions -->
+                <div class="parts-quick-actions">
+                    <button id="reset-all-colors-btn" class="btn-parts-action"
+                        title="Reset all parts to default material">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                            stroke-width="2" stroke-linecap="round">
+                            <path d="M1 4v6h6" />
+                            <path d="M3.51 15a9 9 0 102.13-9.36L1 10" />
+                        </svg>
+                        Reset Colors
+                    </button>
+                    <button id="randomize-colors-btn" class="btn-parts-action" title="Randomize part colors">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                            stroke-width="2" stroke-linecap="round">
+                            <rect x="2" y="2" width="20" height="20" rx="5" />
+                            <circle cx="8" cy="8" r="1.5" />
+                            <circle cx="16" cy="16" r="1.5" />
+                            <circle cx="12" cy="12" r="1.5" />
+                        </svg>
+                        Randomize
+                    </button>
+                </div>
+
+                <div class="panel-divider" style="margin: 12px 0;"></div>
+            </div>
+
             <!-- Edit Panel (hidden until selection) -->
             <div id="edit-panel" class="edit-panel" style="display:none;">
                 <h2 class="panel-title">

@@ -1,6 +1,8 @@
 import os
 import time
 import io
+import subprocess
+import shutil
 import uuid
 import base64
 import json
@@ -634,6 +636,174 @@ def api_edit_stone():
     except Exception as e:
         print(f"[EDIT-STONE] Error: {e}")
         return jsonify({"error": str(e)}), 500
+
+
+# ---------- Blender Integration ----------
+
+def find_blender():
+    """Find Blender executable on the system."""
+    # Check if blender is in PATH
+    blender_in_path = shutil.which("blender")
+    if blender_in_path:
+        return blender_in_path
+
+    # Common Windows install paths
+    common_paths = [
+        r"C:\Program Files\Blender Foundation\Blender 5.1\blender.exe",
+        r"C:\Program Files\Blender Foundation\Blender 5.0\blender.exe",
+        r"C:\Program Files\Blender Foundation\Blender 4.2\blender.exe",
+        r"C:\Program Files\Blender Foundation\Blender 4.1\blender.exe",
+        r"C:\Program Files\Blender Foundation\Blender 4.0\blender.exe",
+        r"C:\Program Files\Blender Foundation\Blender 3.6\blender.exe",
+        r"C:\Program Files\Blender Foundation\Blender 3.5\blender.exe",
+        r"C:\Program Files (x86)\Blender Foundation\Blender 5.1\blender.exe",
+        r"C:\Program Files (x86)\Blender Foundation\Blender 5.0\blender.exe",
+        r"C:\Program Files (x86)\Blender Foundation\Blender 4.2\blender.exe",
+        r"C:\Program Files (x86)\Blender Foundation\Blender 4.1\blender.exe",
+        r"C:\Program Files (x86)\Blender Foundation\Blender 4.0\blender.exe",
+    ]
+    for path in common_paths:
+        if os.path.isfile(path):
+            return path
+
+    # Fallback: glob search for any Blender version
+    import glob
+    for base in [r"C:\Program Files\Blender Foundation",
+                 r"C:\Program Files (x86)\Blender Foundation"]:
+        matches = glob.glob(os.path.join(base, "Blender *", "blender.exe"))
+        if matches:
+            # Return the latest version found
+            matches.sort(reverse=True)
+            return matches[0]
+
+    return None
+
+
+@app.route("/api/check-blender")
+def check_blender():
+    """Check if Blender is available on the system."""
+    blender_path = find_blender()
+    if blender_path:
+        try:
+            result = subprocess.run(
+                [blender_path, "--version"],
+                capture_output=True, text=True, timeout=10
+            )
+            version = result.stdout.strip().split("\n")[0] if result.stdout else "Unknown"
+            return jsonify({
+                "available": True,
+                "path": blender_path,
+                "version": version,
+            })
+        except Exception as e:
+            return jsonify({"available": False, "error": str(e)})
+    return jsonify({"available": False, "error": "Blender not found"})
+
+
+@app.route("/api/separate-stl", methods=["POST"])
+def api_separate_stl():
+    """Use Blender to separate an STL file into individual parts."""
+    data = request.json or {}
+    stl_file = data.get("stl_file", "")
+
+    if not stl_file:
+        return jsonify({"error": "No STL file specified"}), 400
+
+    # Find the STL file
+    stl_path = os.path.join(UPLOAD_STL_DIR, stl_file)
+    if not os.path.isfile(stl_path):
+        stl_path = os.path.join(IMAGES_DIR, stl_file)
+    if not os.path.isfile(stl_path):
+        return jsonify({"error": f"STL file not found: {stl_file}"}), 404
+
+    # Find Blender
+    blender_path = find_blender()
+    if not blender_path:
+        return jsonify({"error": "Blender not found. Please install Blender from blender.org"}), 500
+
+    # Output directory for separated parts
+    base_name = os.path.splitext(stl_file)[0]
+    output_dir = os.path.join(UPLOAD_STL_DIR, "separated_parts", base_name)
+    os.makedirs(output_dir, exist_ok=True)
+
+    # Run Blender separation script
+    script_path = os.path.join(os.path.dirname(__file__), "blender_separate_jhumka.py")
+    if not os.path.isfile(script_path):
+        return jsonify({"error": "Blender separation script not found"}), 500
+
+    try:
+        print(f"[BLENDER] Running separation: {stl_path} -> {output_dir}")
+        result = subprocess.run(
+            [blender_path, "--background", "--python", script_path,
+             "--", stl_path, output_dir],
+            capture_output=True, text=True, timeout=120,
+            cwd=os.path.dirname(__file__),
+        )
+
+        # Parse the JSON result from Blender output
+        stdout = result.stdout
+        json_result = None
+        for line in stdout.split("\n"):
+            if line.startswith("RESULT_JSON:"):
+                json_str = line[len("RESULT_JSON:"):]
+                json_result = json.loads(json_str)
+                break
+
+        if json_result and json_result.get("success"):
+            # Build response with URLs for each part
+            parts = []
+            for part in json_result.get("parts", []):
+                parts.append({
+                    "name": part["name"],
+                    "filename": part["filename"],
+                    "url": f"/stl-files/separated_parts/{base_name}/{part['filename']}",
+                    "vertices": part.get("vertices", 0),
+                    "faces": part.get("faces", 0),
+                })
+            return jsonify({
+                "success": True,
+                "total_parts": len(parts),
+                "parts": parts,
+                "blender_output": stdout[-500:] if len(stdout) > 500 else stdout,
+            })
+        else:
+            error_msg = "Blender separation failed"
+            if json_result and json_result.get("error"):
+                error_msg = json_result["error"]
+            elif result.stderr:
+                error_msg += f": {result.stderr[-300:]}"
+            return jsonify({"error": error_msg}), 500
+
+    except subprocess.TimeoutExpired:
+        return jsonify({"error": "Blender separation timed out (120s limit)"}), 500
+    except Exception as e:
+        print(f"[BLENDER] Error: {e}")
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route("/api/list-separated-parts")
+def list_separated_parts():
+    """List all separated part files."""
+    separated_dir = os.path.join(UPLOAD_STL_DIR, "separated_parts")
+    if not os.path.exists(separated_dir):
+        return jsonify({"models": {}})
+
+    models = {}
+    for model_name in os.listdir(separated_dir):
+        model_dir = os.path.join(separated_dir, model_name)
+        if os.path.isdir(model_dir):
+            parts = []
+            for filename in os.listdir(model_dir):
+                if filename.lower().endswith('.stl'):
+                    parts.append({
+                        "name": filename.replace('.stl', '').replace('_', ' '),
+                        "filename": filename,
+                        "url": f"/stl-files/separated_parts/{model_name}/{filename}",
+                    })
+            if parts:
+                models[model_name] = parts
+
+    return jsonify({"models": models})
 
 
 if __name__ == "__main__":

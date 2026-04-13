@@ -1,6 +1,7 @@
 /**
  * viewer3d.js — Three.js STL Viewer Module
- * Provides interactive 3D rendering with PBR materials and capture-to-2D.
+ * Provides interactive 3D rendering with PBR materials, smart part separation,
+ * Blender integration, and per-part coloring.
  */
 
 import * as THREE from 'three';
@@ -9,6 +10,34 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 /* Max face count before we skip part-separation (avoids freezing on large models) */
 const MAX_FACES_FOR_SEPARATION = 100_000;
+
+/* Jhumka part names based on vertical position (top to bottom) */
+const JHUMKA_ZONE_NAMES = [
+    "Hook / Ear Wire",
+    "Top Cap",
+    "Upper Dome",
+    "Mid Body",
+    "Bell / Skirt",
+    "Lower Band",
+    "Danglers",
+    "Base Pendants",
+];
+
+/* Distinct part colors for visual differentiation */
+const PART_COLORS = [
+    [1.0, 0.85, 0.52],   // Gold
+    [0.98, 0.98, 1.0],   // Silver
+    [1.0, 0.72, 0.62],   // Rose Gold
+    [0.88, 0.06, 0.37],  // Ruby
+    [0.06, 0.32, 0.73],  // Sapphire
+    [0.31, 0.78, 0.47],  // Emerald
+    [0.60, 0.40, 0.80],  // Amethyst
+    [0.95, 0.64, 0.37],  // Copper
+    [0.73, 0.78, 0.84],  // Platinum
+    [1.0, 0.78, 0.49],   // Topaz
+    [0.50, 1.0, 0.83],   // Aquamarine
+    [0.45, 0.21, 0.21],  // Garnet
+];
 
 /* ---------- Material Definitions (mirrors server-side) ---------- */
 const MATERIAL_DEFS = {
@@ -27,6 +56,7 @@ class Viewer3D {
         this.parts = []; // Array of mesh parts
         this.selectedPart = null; // Currently selected part
         this.onPartSelected = null; // Callback when part is selected
+        this.useDistinctColors = false; // Whether to use distinct colors per part
 
         /* ---- Scene ---- */
         this.scene = new THREE.Scene();
@@ -68,6 +98,9 @@ class Viewer3D {
         this.meshCenter = new THREE.Vector3();
         this.meshRadius = 1;
 
+        /* ---- Selection outline helpers ---- */
+        this.selectionOutline = null;
+
         /* ---- Raycaster for click detection ---- */
         this.raycaster = new THREE.Raycaster();
         this.mouse = new THREE.Vector2();
@@ -88,7 +121,23 @@ class Viewer3D {
 
     /* ========== Click Handler for Part Selection ========== */
     _setupClickHandler() {
-        this.renderer.domElement.addEventListener('click', (event) => {
+        let isMouseDown = false;
+        let mouseDownPos = { x: 0, y: 0 };
+
+        this.renderer.domElement.addEventListener('mousedown', (event) => {
+            isMouseDown = true;
+            mouseDownPos = { x: event.clientX, y: event.clientY };
+        });
+
+        this.renderer.domElement.addEventListener('mouseup', (event) => {
+            if (!isMouseDown) return;
+            isMouseDown = false;
+
+            // Only trigger selection if mouse didn't move much (not a drag)
+            const dx = event.clientX - mouseDownPos.x;
+            const dy = event.clientY - mouseDownPos.y;
+            if (Math.sqrt(dx * dx + dy * dy) > 5) return;
+
             const rect = this.renderer.domElement.getBoundingClientRect();
             this.mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
             this.mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
@@ -108,16 +157,12 @@ class Viewer3D {
     _selectPart(part) {
         // Deselect previous
         if (this.selectedPart && this.selectedPart !== part) {
-            this.selectedPart.userData.originalEmissive = this.selectedPart.userData.originalEmissive || 0x000000;
-            this.selectedPart.material.emissive.setHex(this.selectedPart.userData.originalEmissive);
+            this._removeSelectionHighlight(this.selectedPart);
         }
 
         // Select new part
         this.selectedPart = part;
-        if (!this.selectedPart.userData.originalEmissive) {
-            this.selectedPart.userData.originalEmissive = this.selectedPart.material.emissive.getHex();
-        }
-        this.selectedPart.material.emissive.setHex(0x444444); // Highlight
+        this._applySelectionHighlight(part);
 
         // Trigger callback
         if (this.onPartSelected) {
@@ -127,11 +172,54 @@ class Viewer3D {
 
     _deselectPart() {
         if (this.selectedPart) {
-            this.selectedPart.material.emissive.setHex(this.selectedPart.userData.originalEmissive || 0x000000);
+            this._removeSelectionHighlight(this.selectedPart);
             this.selectedPart = null;
             if (this.onPartSelected) {
                 this.onPartSelected(null);
             }
+        }
+    }
+
+    _applySelectionHighlight(part) {
+        // Remove existing outline
+        this._removeSelectionOutline();
+
+        // Apply emissive highlight
+        if (!part.userData.originalEmissive) {
+            part.userData.originalEmissive = part.material.emissive.getHex();
+        }
+        part.material.emissive.setHex(0x333333);
+
+        // Create wireframe outline
+        const outlineGeom = part.geometry.clone();
+        const outlineMat = new THREE.MeshBasicMaterial({
+            color: 0xa78bfa,
+            wireframe: true,
+            transparent: true,
+            opacity: 0.4,
+            depthTest: true,
+        });
+        this.selectionOutline = new THREE.Mesh(outlineGeom, outlineMat);
+        this.selectionOutline.position.copy(part.position);
+        this.selectionOutline.rotation.copy(part.rotation);
+        this.selectionOutline.scale.copy(part.scale);
+        this.selectionOutline.renderOrder = 999;
+        this.scene.add(this.selectionOutline);
+    }
+
+    _removeSelectionHighlight(part) {
+        if (part && part.userData.originalEmissive !== undefined) {
+            part.material.emissive.setHex(part.userData.originalEmissive);
+        }
+        this._removeSelectionOutline();
+    }
+
+    _removeSelectionOutline() {
+        if (this.selectionOutline) {
+            this.scene.remove(this.selectionOutline);
+            this.selectionOutline.geometry.dispose();
+            this.selectionOutline.material.dispose();
+            this.selectionOutline = null;
         }
     }
 
@@ -190,26 +278,14 @@ class Viewer3D {
     }
 
     /* ========== Load STL ========== */
-    async loadSTL(url, materialName, separateParts = true) {
+    async loadSTL(url, materialName, separateParts = true, separationMode = 'auto') {
         const geometry = await new Promise((resolve, reject) => {
             const loader = new STLLoader();
             loader.load(url, resolve, undefined, reject);
         });
 
         // Remove existing mesh and parts
-        if (this.mesh) {
-            this.scene.remove(this.mesh);
-            this.mesh.geometry.dispose();
-            this.mesh.material.dispose();
-            this.mesh = null;
-        }
-        this.parts.forEach(part => {
-            this.scene.remove(part);
-            part.geometry.dispose();
-            part.material.dispose();
-        });
-        this.parts = [];
-        this.selectedPart = null;
+        this._clearScene();
 
         // Center geometry
         geometry.computeBoundingBox();
@@ -237,29 +313,94 @@ class Viewer3D {
         }
 
         const def = MATERIAL_DEFS[materialName] || MATERIAL_DEFS["Default Gray"];
-        const makeMaterial = () => new THREE.MeshPhysicalMaterial({
-            color: new THREE.Color(def.color[0], def.color[1], def.color[2]),
-            metalness: def.metalness,
-            roughness: def.roughness,
-            envMapIntensity: 1.5,
-            clearcoat: def.metalness > 0.8 ? 0.3 : 0,
-            clearcoatRoughness: 0.2,
-        });
+
+        const MIN_DESIRED_PARTS = 6; // We want at least this many selectable parts
 
         if (doSeparate) {
-            const partGeoms = this._separateGeometryIntoParts(geometry);
-            console.log(`Separated into ${partGeoms.length} parts`);
+            let partGeoms;
+            let usedHeightZones = false;
+
+            if (separationMode === 'height') {
+                // Force height-zone separation on the whole model
+                console.log('[Viewer3D] Using height-zone separation (user selected)');
+                partGeoms = this._separateByHeightZones(geometry, 8);
+                usedHeightZones = true;
+                console.log(`[Viewer3D] Height separation created ${partGeoms.length} zones`);
+            } else {
+                // Auto mode: try union-find first
+                partGeoms = this._separateGeometryIntoParts(geometry);
+                usedHeightZones = false;
+                console.log(`[Viewer3D] Union-find found ${partGeoms.length} loose parts`);
+
+                // If too few parts, subdivide each large part using height zones
+                if (partGeoms.length < MIN_DESIRED_PARTS) {
+                    console.log(`[Viewer3D] Only ${partGeoms.length} parts (< ${MIN_DESIRED_PARTS}) — subdividing each part with height zones`);
+                    const subdivided = [];
+
+                    // Calculate how many zones per part to reach our target
+                    const zonesPerPart = Math.max(2, Math.ceil(MIN_DESIRED_PARTS / partGeoms.length));
+
+                    for (let p = 0; p < partGeoms.length; p++) {
+                        const partGeom = partGeoms[p];
+                        const partFaceCount = partGeom.index
+                            ? partGeom.index.count / 3
+                            : partGeom.attributes.position.count / 3;
+
+                        // Only subdivide parts with enough faces (> 50 faces)
+                        if (partFaceCount > 50) {
+                            const subParts = this._separateByHeightZones(partGeom, zonesPerPart);
+                            console.log(`[Viewer3D]   Part ${p} (${partFaceCount} faces) → ${subParts.length} sub-zones`);
+                            subdivided.push(...subParts);
+                        } else {
+                            // Small part — keep as-is (beads, hooks, etc.)
+                            console.log(`[Viewer3D]   Part ${p} (${partFaceCount} faces) → kept as-is (too small)`);
+                            subdivided.push(partGeom);
+                        }
+                    }
+
+                    partGeoms = subdivided;
+                    usedHeightZones = true;
+                }
+            }
+
+            console.log(`[Viewer3D] Separated into ${partGeoms.length} parts${usedHeightZones ? ' (height zones)' : ' (loose parts)'}`);
 
             partGeoms.forEach((partGeom, idx) => {
-                const partMesh = new THREE.Mesh(partGeom, makeMaterial());
+                // ALWAYS use distinct colors for height zones
+                const partColor = PART_COLORS[idx % PART_COLORS.length];
+
+                console.log(`[Viewer3D] Part ${idx}: color = [${partColor.join(', ')}]`);
+
+                const mat = new THREE.MeshPhysicalMaterial({
+                    color: new THREE.Color(partColor[0], partColor[1], partColor[2]),
+                    metalness: def.metalness,
+                    roughness: def.roughness,
+                    envMapIntensity: 1.5,
+                    clearcoat: def.metalness > 0.8 ? 0.3 : 0,
+                    clearcoatRoughness: 0.2,
+                });
+
+                const partMesh = new THREE.Mesh(partGeom, mat);
                 partMesh.userData.partIndex = idx;
-                partMesh.userData.partName = `Part ${idx + 1}`;
+                partMesh.userData.partName = this._getPartName(idx, partGeoms.length, partGeom, usedHeightZones);
+                partMesh.userData.originalColor = partColor;
                 this.scene.add(partMesh);
                 this.parts.push(partMesh);
             });
         } else {
             // Single mesh — fast path
-            this.mesh = new THREE.Mesh(geometry, makeMaterial());
+            const mat = new THREE.MeshPhysicalMaterial({
+                color: new THREE.Color(def.color[0], def.color[1], def.color[2]),
+                metalness: def.metalness,
+                roughness: def.roughness,
+                envMapIntensity: 1.5,
+                clearcoat: def.metalness > 0.8 ? 0.3 : 0,
+                clearcoatRoughness: 0.2,
+            });
+            this.mesh = new THREE.Mesh(geometry, mat);
+            this.mesh.userData.partIndex = 0;
+            this.mesh.userData.partName = "Full Model";
+            this.mesh.userData.originalColor = [def.color[0], def.color[1], def.color[2]];
             this.scene.add(this.mesh);
             this.parts = [this.mesh];
         }
@@ -270,6 +411,118 @@ class Viewer3D {
         this._fitCamera(45, 30);
         this.controls.target.copy(this.meshCenter);
         this.controls.update();
+
+        return this.getPartsInfo();
+    }
+
+    /* ========== Load Multiple STL Files as Separate Parts (Blender) ========== */
+    async loadSeparatedParts(partData, materialName) {
+        // partData = [{ url, name }, ...]
+        this._clearScene();
+
+        const loader = new STLLoader();
+        const def = MATERIAL_DEFS[materialName] || MATERIAL_DEFS["Default Gray"];
+        const allPositions = [];
+
+        for (let idx = 0; idx < partData.length; idx++) {
+            const { url, name } = partData[idx];
+            const geometry = await new Promise((resolve, reject) => {
+                loader.load(url, resolve, undefined, reject);
+            });
+
+            // Collect positions for centering
+            const pos = geometry.attributes.position;
+            for (let i = 0; i < pos.count; i++) {
+                allPositions.push(new THREE.Vector3(pos.getX(i), pos.getY(i), pos.getZ(i)));
+            }
+
+            geometry.computeVertexNormals();
+
+            const partColor = PART_COLORS[idx % PART_COLORS.length];
+            const mat = new THREE.MeshPhysicalMaterial({
+                color: new THREE.Color(partColor[0], partColor[1], partColor[2]),
+                metalness: def.metalness,
+                roughness: def.roughness,
+                envMapIntensity: 1.5,
+                clearcoat: def.metalness > 0.8 ? 0.3 : 0,
+                clearcoatRoughness: 0.2,
+            });
+
+            const mesh = new THREE.Mesh(geometry, mat);
+            mesh.userData.partIndex = idx;
+            mesh.userData.partName = name || `Part ${idx + 1}`;
+            mesh.userData.originalColor = partColor;
+            this.scene.add(mesh);
+            this.parts.push(mesh);
+        }
+
+        // Center all parts
+        if (allPositions.length > 0) {
+            const box = new THREE.Box3().setFromPoints(allPositions);
+            const center = new THREE.Vector3();
+            box.getCenter(center);
+
+            this.parts.forEach(part => {
+                part.geometry.translate(-center.x, -center.y, -center.z);
+            });
+
+            this.meshCenter.set(0, 0, 0);
+            const sphere = box.getBoundingSphere(new THREE.Sphere());
+            this.meshRadius = sphere.radius;
+        }
+
+        this.useDistinctColors = true;
+        this.currentMaterialName = materialName;
+
+        this._fitCamera(45, 30);
+        this.controls.target.copy(this.meshCenter);
+        this.controls.update();
+
+        return this.getPartsInfo();
+    }
+
+    /* ========== Clear Scene ========== */
+    _clearScene() {
+        if (this.mesh) {
+            this.scene.remove(this.mesh);
+            this.mesh.geometry.dispose();
+            this.mesh.material.dispose();
+            this.mesh = null;
+        }
+        this.parts.forEach(part => {
+            this.scene.remove(part);
+            part.geometry.dispose();
+            part.material.dispose();
+        });
+        this.parts = [];
+        this.selectedPart = null;
+        this._removeSelectionOutline();
+    }
+
+    /* ========== Generate Part Name Based on Position ========== */
+    _getPartName(idx, totalParts, geometry, isHeightZone) {
+        if (isHeightZone) {
+            // Name based on position in the jhumka
+            if (totalParts <= JHUMKA_ZONE_NAMES.length) {
+                // Map zones to distributed names
+                const nameIdx = Math.floor(idx * JHUMKA_ZONE_NAMES.length / totalParts);
+                return JHUMKA_ZONE_NAMES[Math.min(nameIdx, JHUMKA_ZONE_NAMES.length - 1)];
+            }
+            return `Zone ${idx + 1}`;
+        }
+
+        // For loose parts, compute bounding box to guess name
+        geometry.computeBoundingBox();
+        const bbox = geometry.boundingBox;
+        const sizeY = bbox.max.y - bbox.min.y;
+        const sizeX = bbox.max.x - bbox.min.x;
+        const volume = (bbox.max.x - bbox.min.x) * (bbox.max.y - bbox.min.y) * (bbox.max.z - bbox.min.z);
+
+        const vertCount = geometry.attributes.position.count;
+        if (vertCount < 100) return `Detail ${idx + 1}`;
+        if (vertCount < 500) return `Small Part ${idx + 1}`;
+
+        return `Part ${idx + 1}`;
     }
 
     /* ========== Separate Geometry into Parts (Union-Find, typed arrays) ========== */
@@ -326,12 +579,116 @@ class Viewer3D {
         if (groups.size <= 1) return [geometry];
 
         // Build separate BufferGeometries
+        return this._buildGeometriesFromFaceGroups(geometry, groups);
+    }
+
+    /* ========== Height-Zone Separation (for single connected meshes) ========== */
+    _separateByHeightZones(geometry, numZones = 8) {
+        const position = geometry.attributes.position;
+        const index = geometry.index;
+        const faceCount = index ? index.count / 3 : position.count / 3;
+        const vertexCount = position.count;
+
+        // Auto-detect tallest axis (X=0, Y=1, Z=2)
+        let mins = [Infinity, Infinity, Infinity];
+        let maxs = [-Infinity, -Infinity, -Infinity];
+        for (let v = 0; v < vertexCount; v++) {
+            const x = position.getX(v), y = position.getY(v), z = position.getZ(v);
+            if (x < mins[0]) mins[0] = x; if (x > maxs[0]) maxs[0] = x;
+            if (y < mins[1]) mins[1] = y; if (y > maxs[1]) maxs[1] = y;
+            if (z < mins[2]) mins[2] = z; if (z > maxs[2]) maxs[2] = z;
+        }
+        const extents = [maxs[0] - mins[0], maxs[1] - mins[1], maxs[2] - mins[2]];
+        const upAxis = extents.indexOf(Math.max(...extents)); // tallest axis = "up"
+        const getAxisVal = (vi) => {
+            if (upAxis === 0) return position.getX(vi);
+            if (upAxis === 1) return position.getY(vi);
+            return position.getZ(vi);
+        };
+        console.log(`[Viewer3D] Height separation using axis ${['X', 'Y', 'Z'][upAxis]} (extents: ${extents.map(e => e.toFixed(2)).join(', ')}), requesting ${numZones} zones`);
+
+        // Compute centroid along up-axis for each face
+        const faceData = new Array(faceCount);
+        let minH = Infinity, maxH = -Infinity;
+
+        for (let f = 0; f < faceCount; f++) {
+            let sumH = 0;
+            for (let j = 0; j < 3; j++) {
+                const vi = index ? index.getX(f * 3 + j) : f * 3 + j;
+                sumH += getAxisVal(vi);
+            }
+            const centroid = sumH / 3;
+            faceData[f] = { faceIdx: f, h: centroid };
+            minH = Math.min(minH, centroid);
+            maxH = Math.max(maxH, centroid);
+        }
+
+        const range = maxH - minH;
+        if (range < 0.001) return [geometry]; // Flat model
+
+        // ===== QUANTILE-BASED SEPARATION =====
+        // Sort all faces by height, then split into N equal-sized groups.
+        // This GUARANTEES exactly numZones parts regardless of face distribution.
+        faceData.sort((a, b) => a.h - b.h);
+
+        const facesPerZone = Math.floor(faceCount / numZones);
+        const remainder = faceCount % numZones;
+
+        const groups = new Map();
+        let faceOffset = 0;
+
+        for (let z = 0; z < numZones; z++) {
+            // Distribute remainder faces across first few zones
+            const zoneSize = facesPerZone + (z < remainder ? 1 : 0);
+            const zoneFaces = [];
+
+            for (let i = 0; i < zoneSize && faceOffset < faceCount; i++) {
+                zoneFaces.push(faceData[faceOffset].faceIdx);
+                faceOffset++;
+            }
+
+            if (zoneFaces.length > 0) {
+                groups.set(z, zoneFaces);
+            }
+        }
+
+        console.log(`[Viewer3D] Quantile separation: ${groups.size} zones, ~${facesPerZone} faces each`);
+
+        // Log zone height ranges for debugging
+        for (const [zoneIdx, faces] of groups) {
+            const heights = faces.map(f => {
+                let sumH = 0;
+                for (let j = 0; j < 3; j++) {
+                    const vi = index ? index.getX(f * 3 + j) : f * 3 + j;
+                    sumH += getAxisVal(vi);
+                }
+                return sumH / 3;
+            });
+            const zMin = Math.min(...heights);
+            const zMax = Math.max(...heights);
+            console.log(`[Viewer3D]   Zone ${zoneIdx}: ${faces.length} faces, height ${zMin.toFixed(3)} → ${zMax.toFixed(3)}`);
+        }
+
+        // Build geometries
+        return this._buildGeometriesFromFaceGroups(geometry, groups);
+    }
+
+    /* ========== Build Geometries from Face Groups ========== */
+    _buildGeometriesFromFaceGroups(geometry, groups) {
+        const position = geometry.attributes.position;
+        const index = geometry.index;
         const hasNormals = !!geometry.attributes.normal;
         const srcPos = position.array;
         const srcNorm = hasNormals ? geometry.attributes.normal.array : null;
 
         const results = [];
-        for (const faceIndices of groups.values()) {
+        // Sort groups by key to maintain consistent ordering
+        const sortedKeys = [...groups.keys()].sort((a, b) => a - b);
+
+        for (const key of sortedKeys) {
+            const faceIndices = groups.get(key);
+            if (faceIndices.length === 0) continue;
+
             const triCount = faceIndices.length;
             const pos = new Float32Array(triCount * 9);
             const nrm = hasNormals ? new Float32Array(triCount * 9) : null;
@@ -367,11 +724,37 @@ class Viewer3D {
         return results;
     }
 
+    /* ========== Get Parts Info (for UI) ========== */
+    getPartsInfo() {
+        return this.parts.map((part, idx) => {
+            const color = part.material.color;
+            return {
+                index: idx,
+                name: part.userData.partName || `Part ${idx + 1}`,
+                color: '#' + color.getHexString(),
+                vertexCount: part.geometry.attributes.position.count,
+                metalness: part.material.metalness,
+                roughness: part.material.roughness,
+            };
+        });
+    }
+
+    /* ========== Select Part by Index (from UI panel) ========== */
+    selectPartByIndex(index) {
+        if (index >= 0 && index < this.parts.length) {
+            this._selectPart(this.parts[index]);
+        } else {
+            this._deselectPart();
+        }
+    }
+
     /* ========== Set Material ========== */
     setMaterial(name) {
         const def = MATERIAL_DEFS[name] || MATERIAL_DEFS["Default Gray"];
-        this.parts.forEach(part => {
-            part.material.color.setRGB(def.color[0], def.color[1], def.color[2]);
+        this.parts.forEach((part, idx) => {
+            if (!this.useDistinctColors) {
+                part.material.color.setRGB(def.color[0], def.color[1], def.color[2]);
+            }
             part.material.metalness = def.metalness;
             part.material.roughness = def.roughness;
             part.material.clearcoat = def.metalness > 0.8 ? 0.3 : 0;
@@ -393,6 +776,32 @@ class Viewer3D {
             this.parts[index].material.color.setHex(hexColor);
             this.parts[index].material.needsUpdate = true;
         }
+    }
+
+    /* ========== Set Part Material Properties by Index ========== */
+    setPartMaterialProps(index, props) {
+        if (index < 0 || index >= this.parts.length) return;
+        const mat = this.parts[index].material;
+
+        if (props.color !== undefined) {
+            mat.color.setHex(typeof props.color === 'string' ? parseInt(props.color.replace('#', '0x')) : props.color);
+        }
+        if (props.metalness !== undefined) mat.metalness = props.metalness;
+        if (props.roughness !== undefined) mat.roughness = props.roughness;
+        if (props.clearcoat !== undefined) mat.clearcoat = props.clearcoat;
+        mat.needsUpdate = true;
+    }
+
+    /* ========== Apply Material Preset to a Part ========== */
+    applyMaterialPresetToPart(index, presetName) {
+        const def = MATERIAL_DEFS[presetName];
+        if (!def || index < 0 || index >= this.parts.length) return;
+        const mat = this.parts[index].material;
+        mat.color.setRGB(def.color[0], def.color[1], def.color[2]);
+        mat.metalness = def.metalness;
+        mat.roughness = def.roughness;
+        mat.clearcoat = def.metalness > 0.8 ? 0.3 : 0;
+        mat.needsUpdate = true;
     }
 
     /* ========== Set Scale (Size) ========== */
@@ -464,12 +873,7 @@ class Viewer3D {
     dispose() {
         this._animating = false;
         this._resizeObserver.disconnect();
-        this.parts.forEach(part => {
-            this.scene.remove(part);
-            part.geometry.dispose();
-            part.material.dispose();
-        });
-        this.parts = [];
+        this._clearScene();
         this.renderer.dispose();
         this.controls.dispose();
         if (this.envMap) this.envMap.dispose();

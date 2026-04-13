@@ -60,6 +60,21 @@ document.addEventListener("DOMContentLoaded", () => {
     let colorPickerPopup = null;
     let selectedPart3D = null;
 
+    // --- Parts Manager State ---
+    let blenderAvailable = false;
+    let currentPartsInfo = [];
+    let separationMode = 'auto'; // 'auto', 'height', or 'blender'
+    const partsManager = document.getElementById('parts-manager');
+    const partsList = document.getElementById('parts-list');
+    const partsCountBadge = document.getElementById('parts-count-badge');
+    const blenderSeparateBtn = document.getElementById('blender-separate-btn');
+    const blenderIndicator = document.getElementById('blender-indicator');
+    const blenderStatusText = document.getElementById('blender-status-text');
+    const blenderProgress = document.getElementById('blender-progress');
+    const blenderProgressText = document.getElementById('blender-progress-text');
+    const resetAllColorsBtn = document.getElementById('reset-all-colors-btn');
+    const randomizeColorsBtn = document.getElementById('randomize-colors-btn');
+
     // --- Drawing state ---
     let isDrawing = false;
     let drawPoints = [];
@@ -101,6 +116,229 @@ document.addEventListener("DOMContentLoaded", () => {
             });
             presetGrid.appendChild(btn);
         });
+
+        // Check Blender availability
+        checkBlenderAvailability();
+        setupPartsManagerEvents();
+    }
+
+    // ===================================================================
+    //  BLENDER CHECK
+    // ===================================================================
+    async function checkBlenderAvailability() {
+        try {
+            const res = await fetch('/api/check-blender');
+            const data = await res.json();
+            blenderAvailable = data.available;
+            if (data.available) {
+                blenderIndicator.classList.add('available');
+                blenderStatusText.textContent = data.version || 'Blender Ready';
+                blenderSeparateBtn.disabled = false;
+            } else {
+                blenderIndicator.classList.add('unavailable');
+                blenderStatusText.textContent = 'Blender not found';
+            }
+        } catch {
+            blenderIndicator.classList.add('unavailable');
+            blenderStatusText.textContent = 'Could not check';
+        }
+    }
+
+    // ===================================================================
+    //  PARTS MANAGER
+    // ===================================================================
+    function setupPartsManagerEvents() {
+        blenderSeparateBtn.addEventListener('click', handleBlenderSeparation);
+
+        resetAllColorsBtn.addEventListener('click', () => {
+            if (!viewer3d) return;
+            viewer3d.setMaterial(materialSelect.value);
+            buildPartsList(viewer3d.getPartsInfo());
+            renderInfo.textContent = '\u{1F504} All parts reset';
+        });
+
+        randomizeColorsBtn.addEventListener('click', () => {
+            if (!viewer3d) return;
+            const step = 360 / viewer3d.parts.length;
+            viewer3d.parts.forEach((_, i) => {
+                const hue = (i * step + Math.random() * 30) % 360;
+                viewer3d.setPartColorByIndex(i, parseInt(hslToHex(hue, 70, 55).replace('#', '0x')));
+            });
+            buildPartsList(viewer3d.getPartsInfo());
+            renderInfo.textContent = '\u{1F3B2} Colors randomized!';
+        });
+
+        document.querySelectorAll('.sep-mode-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('.sep-mode-btn').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                separationMode = btn.dataset.mode;
+                const modeNames = { auto: 'Auto-detect', height: 'Height Zones', blender: 'Blender' };
+                renderInfo.textContent = `🔧 Separation mode: ${modeNames[separationMode]} — Click "Load 3D Model" to apply`;
+            });
+        });
+    }
+
+    function hslToHex(h, s, l) {
+        s /= 100; l /= 100;
+        const a = s * Math.min(l, 1 - l);
+        const f = n => {
+            const k = (n + h / 30) % 12;
+            const c = l - a * Math.max(Math.min(k - 3, 9 - k, 1), -1);
+            return Math.round(255 * c).toString(16).padStart(2, '0');
+        };
+        return `#${f(0)}${f(8)}${f(4)}`;
+    }
+
+    function buildPartsList(partsInfo) {
+        currentPartsInfo = partsInfo;
+        partsList.innerHTML = '';
+        partsCountBadge.textContent = partsInfo.length;
+        if (!partsInfo.length) {
+            partsList.innerHTML = '<div class="parts-list-empty"><p>No parts detected</p></div>';
+            return;
+        }
+        const quickColors = [
+            { hex: '#FFD700', name: 'Gold' }, { hex: '#C0C0C0', name: 'Silver' }, { hex: '#B87333', name: 'Copper' },
+            { hex: '#E0115F', name: 'Ruby' }, { hex: '#0F52BA', name: 'Sapphire' }, { hex: '#50C878', name: 'Emerald' },
+            { hex: '#9966CC', name: 'Amethyst' }, { hex: '#FF6B9D', name: 'Pink' }, { hex: '#2C3E50', name: 'Black' },
+            { hex: '#ECF0F1', name: 'White' },
+        ];
+        partsInfo.forEach((part, idx) => {
+            const card = document.createElement('div');
+            card.className = 'part-card';
+            card.dataset.partIndex = idx;
+            const swatches = quickColors.map(c =>
+                `<button class="part-quick-color" data-color="${c.hex}" style="background:${c.hex}" title="${c.name}"></button>`
+            ).join('');
+            card.innerHTML = `
+                <div class="part-card-header">
+                    <div class="part-card-color-indicator" style="background:${part.color}"></div>
+                    <div class="part-card-info">
+                        <span class="part-card-name">${part.name}</span>
+                        <span class="part-card-meta">${part.vertexCount.toLocaleString()} verts</span>
+                    </div>
+                    <input type="color" class="part-card-picker" value="${part.color}" title="Pick color">
+                </div>
+                <div class="part-card-colors" style="display:none;">
+                    <div class="part-quick-colors">${swatches}</div>
+                    <div class="part-material-row">
+                        <label>Metalness <span class="part-slider-val">${(part.metalness * 100) | 0}%</span></label>
+                        <input type="range" class="part-metalness" min="0" max="100" value="${part.metalness * 100}">
+                    </div>
+                    <div class="part-material-row">
+                        <label>Roughness <span class="part-slider-val">${(part.roughness * 100) | 0}%</span></label>
+                        <input type="range" class="part-roughness" min="0" max="100" value="${part.roughness * 100}">
+                    </div>
+                </div>`;
+
+            // Header click → select in 3D + expand
+            card.querySelector('.part-card-header').addEventListener('click', (e) => {
+                if (e.target.classList.contains('part-card-picker')) return;
+                if (viewer3d) viewer3d.selectPartByIndex(idx);
+                const colors = card.querySelector('.part-card-colors');
+                const wasOpen = colors.style.display !== 'none';
+                partsList.querySelectorAll('.part-card-colors').forEach(d => d.style.display = 'none');
+                partsList.querySelectorAll('.part-card').forEach(c => c.classList.remove('expanded'));
+                if (!wasOpen) { colors.style.display = 'block'; card.classList.add('expanded'); }
+            });
+
+            // Color picker
+            const picker = card.querySelector('.part-card-picker');
+            picker.addEventListener('input', (e) => {
+                e.stopPropagation();
+                if (viewer3d) viewer3d.setPartColorByIndex(idx, parseInt(picker.value.replace('#', '0x')));
+                card.querySelector('.part-card-color-indicator').style.background = picker.value;
+            });
+
+            // Quick color buttons
+            card.querySelectorAll('.part-quick-color').forEach(btn => {
+                btn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    const hex = btn.dataset.color;
+                    if (viewer3d) viewer3d.setPartColorByIndex(idx, parseInt(hex.replace('#', '0x')));
+                    card.querySelector('.part-card-color-indicator').style.background = hex;
+                    picker.value = hex;
+                });
+            });
+
+            // Metalness slider
+            const metalSlider = card.querySelector('.part-metalness');
+            metalSlider.addEventListener('input', (e) => {
+                e.stopPropagation();
+                if (viewer3d) viewer3d.setPartMaterialProps(idx, { metalness: metalSlider.value / 100 });
+                metalSlider.previousElementSibling.querySelector('.part-slider-val').textContent = `${metalSlider.value}%`;
+            });
+
+            // Roughness slider
+            const roughSlider = card.querySelector('.part-roughness');
+            roughSlider.addEventListener('input', (e) => {
+                e.stopPropagation();
+                if (viewer3d) viewer3d.setPartMaterialProps(idx, { roughness: roughSlider.value / 100 });
+                roughSlider.previousElementSibling.querySelector('.part-slider-val').textContent = `${roughSlider.value}%`;
+            });
+
+            partsList.appendChild(card);
+        });
+    }
+
+    function syncPartSelection(partIndex) {
+        partsList.querySelectorAll('.part-card').forEach(c => c.classList.remove('selected'));
+        if (partIndex != null) {
+            const card = partsList.querySelector(`[data-part-index="${partIndex}"]`);
+            if (card) { card.classList.add('selected'); card.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
+        }
+    }
+
+    // ===================================================================
+    //  BLENDER SEPARATION
+    // ===================================================================
+    async function handleBlenderSeparation() {
+        const stlFile = stlSelect.value;
+        if (!stlFile) { alert('Select an STL model first.'); return; }
+        if (!blenderAvailable) { alert('Blender is not installed.'); return; }
+
+        blenderSeparateBtn.disabled = true;
+        blenderProgress.style.display = 'flex';
+        blenderProgressText.textContent = 'Running Blender separation\u2026';
+        renderInfo.textContent = '\u23F3 Blender is separating parts\u2026 (10-30 sec)';
+
+        try {
+            const res = await fetch('/api/separate-stl', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ stl_file: stlFile }),
+            });
+            const data = await res.json();
+            if (data.error) throw new Error(data.error);
+
+            if (data.success && data.parts && data.parts.length > 0) {
+                blenderProgressText.textContent = `\u2705 ${data.parts.length} parts! Loading\u2026`;
+                const partData = data.parts.map(p => ({ url: p.url, name: p.name.replace(/_/g, ' ') }));
+                const partsInfo = await viewer3d.loadSeparatedParts(partData, materialSelect.value);
+
+                viewer3d.onPartSelected = (part) => {
+                    if (part) {
+                        selectedPart3D = part;
+                        syncPartSelection(part.userData.partIndex);
+                        showColorPickerPopup(part);
+                    } else {
+                        selectedPart3D = null;
+                        syncPartSelection(null);
+                        hideColorPickerPopup();
+                    }
+                };
+                buildPartsList(partsInfo);
+                renderInfo.textContent = `\u2705 Blender: ${data.parts.length} parts \u2014 Click any part to color it!`;
+            } else {
+                renderInfo.textContent = '\u26A0\uFE0F Blender found no separable parts.';
+            }
+        } catch (err) {
+            renderInfo.textContent = `\u274C Blender error: ${err.message}`;
+        } finally {
+            blenderSeparateBtn.disabled = !blenderAvailable;
+            blenderProgress.style.display = 'none';
+        }
     }
 
     /** Add an STL option to the dropdown and optionally to the uploaded list */
@@ -366,19 +604,29 @@ document.addEventListener("DOMContentLoaded", () => {
 
             // Load the STL file
             const stlUrl = `/stl-files/${encodeURIComponent(stlFile)}`;
-            await viewer3d.loadSTL(stlUrl, materialSelect.value, true); // true = separate parts
+            console.log(`[App] Loading STL with separation mode: ${separationMode}`);
+            const partsInfo = await viewer3d.loadSTL(stlUrl, materialSelect.value, true, separationMode);
+            console.log(`[App] Loaded ${partsInfo.length} parts`);
             has3DModel = true;
 
             // Setup part selection callback
             viewer3d.onPartSelected = (part) => {
                 if (part) {
                     selectedPart3D = part;
+                    syncPartSelection(part.userData.partIndex);
                     showColorPickerPopup(part);
                 } else {
                     selectedPart3D = null;
+                    syncPartSelection(null);
                     hideColorPickerPopup();
                 }
             };
+
+            // Build parts manager panel
+            if (partsInfo && partsInfo.length > 0) {
+                buildPartsList(partsInfo);
+                partsManager.style.display = 'block';
+            }
 
             // Set camera from sliders
             viewer3d.setCameraFromAngles(
@@ -392,7 +640,9 @@ document.addEventListener("DOMContentLoaded", () => {
             switchTo3D();
 
             const elapsed = ((performance.now() - startTime) / 1000).toFixed(1);
-            renderInfo.textContent = `Loaded in ${elapsed}s · ${materialSelect.value} · Drag to rotate, scroll to zoom`;
+            const pc = partsInfo ? partsInfo.length : 0;
+            const modeNames = { auto: 'Auto', height: 'Height', blender: 'Blender' };
+            renderInfo.textContent = `Loaded in ${elapsed}s · ${pc} parts (${modeNames[separationMode]}) · Click any part to color it!`;
         } catch (err) {
             renderInfo.textContent = `Error: ${err.message}`;
             switchToPlaceholder();
