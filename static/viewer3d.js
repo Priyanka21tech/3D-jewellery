@@ -1,11 +1,12 @@
 /**
- * viewer3d.js — Three.js STL Viewer Module
+ * viewer3d.js — Three.js STL/GLB Viewer Module
  * Provides interactive 3D rendering with PBR materials, smart part separation,
- * Blender integration, and per-part coloring.
+ * Blender GLB integration, and per-part coloring.
  */
 
 import * as THREE from 'three';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 /* Max face count before we skip part-separation (avoids freezing on large models) */
@@ -408,6 +409,89 @@ class Viewer3D {
         this.currentMaterialName = materialName;
 
         // Fit camera to model
+        this._fitCamera(45, 30);
+        this.controls.target.copy(this.meshCenter);
+        this.controls.update();
+
+        return this.getPartsInfo();
+    }
+
+    /* ========== Load GLB File (Blender-converted, with named parts) ========== */
+    async loadGLB(url) {
+        this._clearScene();
+
+        const gltf = await new Promise((resolve, reject) => {
+            const loader = new GLTFLoader();
+            loader.load(url, resolve, undefined, reject);
+        });
+
+        console.log('[Viewer3D] GLB loaded, traversing scene...');
+
+        // Collect all mesh objects from the GLB
+        const meshes = [];
+        gltf.scene.traverse((child) => {
+            if (child.isMesh) {
+                meshes.push(child);
+            }
+        });
+
+        console.log(`[Viewer3D] Found ${meshes.length} mesh parts in GLB`);
+
+        // Compute overall bounding box for centering
+        const overallBox = new THREE.Box3();
+        meshes.forEach(m => {
+            m.geometry.computeBoundingBox();
+            const box = m.geometry.boundingBox.clone();
+            box.applyMatrix4(m.matrixWorld);
+            overallBox.union(box);
+        });
+
+        const center = new THREE.Vector3();
+        overallBox.getCenter(center);
+        const sphere = overallBox.getBoundingSphere(new THREE.Sphere());
+        this.meshRadius = sphere.radius;
+        this.meshCenter.set(0, 0, 0);
+
+        // Add each mesh as a selectable part
+        meshes.forEach((mesh, idx) => {
+            // Clone geometry and apply world transform so positions are absolute
+            const geom = mesh.geometry.clone();
+            geom.applyMatrix4(mesh.matrixWorld);
+            // Center it
+            geom.translate(-center.x, -center.y, -center.z);
+            geom.computeVertexNormals();
+
+            // Use the color from Blender's material, or assign a distinct color
+            let partColor;
+            if (mesh.material && mesh.material.color) {
+                partColor = [mesh.material.color.r, mesh.material.color.g, mesh.material.color.b];
+            } else {
+                partColor = PART_COLORS[idx % PART_COLORS.length];
+            }
+
+            const mat = new THREE.MeshPhysicalMaterial({
+                color: new THREE.Color(partColor[0], partColor[1], partColor[2]),
+                metalness: 0.85,
+                roughness: 0.15,
+                envMapIntensity: 1.5,
+                clearcoat: 0.3,
+                clearcoatRoughness: 0.2,
+            });
+
+            const partMesh = new THREE.Mesh(geom, mat);
+            partMesh.userData.partIndex = idx;
+            partMesh.userData.partName = mesh.name || `Part ${idx + 1}`;
+            partMesh.userData.originalColor = partColor;
+
+            console.log(`[Viewer3D]   Part ${idx}: "${partMesh.userData.partName}" (${geom.attributes.position.count} verts)`);
+
+            this.scene.add(partMesh);
+            this.parts.push(partMesh);
+        });
+
+        this.useDistinctColors = true;
+
+        // Fit camera
         this._fitCamera(45, 30);
         this.controls.target.copy(this.meshCenter);
         this.controls.update();

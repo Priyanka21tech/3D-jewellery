@@ -300,11 +300,12 @@ document.addEventListener("DOMContentLoaded", () => {
 
         blenderSeparateBtn.disabled = true;
         blenderProgress.style.display = 'flex';
-        blenderProgressText.textContent = 'Running Blender separation\u2026';
-        renderInfo.textContent = '\u23F3 Blender is separating parts\u2026 (10-30 sec)';
+        blenderProgressText.textContent = 'Converting STL → GLB\u2026';
+        renderInfo.textContent = '\u23F3 Blender is converting & separating parts\u2026 (10-30 sec)';
 
         try {
-            const res = await fetch('/api/separate-stl', {
+            // Use the new GLB conversion endpoint
+            const res = await fetch('/api/convert-to-glb', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ stl_file: stlFile }),
@@ -312,10 +313,24 @@ document.addEventListener("DOMContentLoaded", () => {
             const data = await res.json();
             if (data.error) throw new Error(data.error);
 
-            if (data.success && data.parts && data.parts.length > 0) {
-                blenderProgressText.textContent = `\u2705 ${data.parts.length} parts! Loading\u2026`;
-                const partData = data.parts.map(p => ({ url: p.url, name: p.name.replace(/_/g, ' ') }));
-                const partsInfo = await viewer3d.loadSeparatedParts(partData, materialSelect.value);
+            if (data.success && data.glb_url) {
+                blenderProgressText.textContent = '\u2705 GLB ready! Loading\u2026';
+
+                // Create viewer if needed
+                if (!viewer3d) {
+                    let attempts = 0;
+                    while (!window.Viewer3D && attempts < 50) {
+                        await new Promise(r => setTimeout(r, 100));
+                        attempts++;
+                    }
+                    if (!window.Viewer3D) throw new Error("Three.js viewer failed to load");
+                    threejsContainer.style.display = "block";
+                    viewer3d = new window.Viewer3D(threejsContainer);
+                }
+
+                // Load GLB with all separated parts
+                const partsInfo = await viewer3d.loadGLB(data.glb_url);
+                has3DModel = true;
 
                 viewer3d.onPartSelected = (part) => {
                     if (part) {
@@ -328,12 +343,18 @@ document.addEventListener("DOMContentLoaded", () => {
                         hideColorPickerPopup();
                     }
                 };
+
                 buildPartsList(partsInfo);
-                renderInfo.textContent = `\u2705 Blender: ${data.parts.length} parts \u2014 Click any part to color it!`;
+                partsManager.style.display = 'block';
+                switchTo3D();
+
+                const totalParts = data.total_parts || partsInfo.length;
+                renderInfo.textContent = `\u2705 Blender GLB: ${totalParts} parts \u2014 Click any part to color it!`;
             } else {
-                renderInfo.textContent = '\u26A0\uFE0F Blender found no separable parts.';
+                renderInfo.textContent = '\u26A0\uFE0F Blender conversion failed.';
             }
         } catch (err) {
+            console.error('[App] Blender GLB error:', err);
             renderInfo.textContent = `\u274C Blender error: ${err.message}`;
         } finally {
             blenderSeparateBtn.disabled = !blenderAvailable;
@@ -591,7 +612,6 @@ document.addEventListener("DOMContentLoaded", () => {
         try {
             // Create viewer if needed
             if (!viewer3d) {
-                // Wait for the Viewer3D class to be available from the module
                 let attempts = 0;
                 while (!window.Viewer3D && attempts < 50) {
                     await new Promise(r => setTimeout(r, 100));
@@ -602,11 +622,34 @@ document.addEventListener("DOMContentLoaded", () => {
                 viewer3d = new window.Viewer3D(threejsContainer);
             }
 
-            // Load the STL file
-            const stlUrl = `/stl-files/${encodeURIComponent(stlFile)}`;
-            console.log(`[App] Loading STL with separation mode: ${separationMode}`);
-            const partsInfo = await viewer3d.loadSTL(stlUrl, materialSelect.value, true, separationMode);
-            console.log(`[App] Loaded ${partsInfo.length} parts`);
+            let partsInfo;
+
+            if (separationMode === 'blender') {
+                // ===== BLENDER GLB FLOW =====
+                // Convert STL → GLB via Blender (server-side), then load with GLTFLoader
+                renderInfo.textContent = '⏳ Converting with Blender… (10-30 sec)';
+
+                const res = await fetch('/api/convert-to-glb', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ stl_file: stlFile }),
+                });
+                const data = await res.json();
+
+                if (data.error) throw new Error(data.error);
+                if (!data.success || !data.glb_url) throw new Error('GLB conversion failed');
+
+                console.log(`[App] GLB ready: ${data.glb_url}, loading with GLTFLoader...`);
+                partsInfo = await viewer3d.loadGLB(data.glb_url);
+                console.log(`[App] GLB loaded: ${partsInfo.length} parts`);
+            } else {
+                // ===== STL FLOW (Auto / Height) =====
+                const stlUrl = `/stl-files/${encodeURIComponent(stlFile)}`;
+                console.log(`[App] Loading STL with separation mode: ${separationMode}`);
+                partsInfo = await viewer3d.loadSTL(stlUrl, materialSelect.value, true, separationMode);
+                console.log(`[App] Loaded ${partsInfo.length} parts`);
+            }
+
             has3DModel = true;
 
             // Setup part selection callback
@@ -641,9 +684,10 @@ document.addEventListener("DOMContentLoaded", () => {
 
             const elapsed = ((performance.now() - startTime) / 1000).toFixed(1);
             const pc = partsInfo ? partsInfo.length : 0;
-            const modeNames = { auto: 'Auto', height: 'Height', blender: 'Blender' };
+            const modeNames = { auto: 'Auto', height: 'Height', blender: 'Blender GLB' };
             renderInfo.textContent = `Loaded in ${elapsed}s · ${pc} parts (${modeNames[separationMode]}) · Click any part to color it!`;
         } catch (err) {
+            console.error('[App] Load error:', err);
             renderInfo.textContent = `Error: ${err.message}`;
             switchToPlaceholder();
         } finally {
