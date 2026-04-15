@@ -52,6 +52,7 @@ document.addEventListener("DOMContentLoaded", () => {
     let viewer3d = null;
     let viewMode = 'placeholder'; // 'placeholder' | '3d' | '2d'
     let has3DModel = false;       // true when a model is loaded in Three.js
+    let currentJewelryGlbUrl = null; // URL of the currently loaded jewelry GLB
     const threejsContainer = document.getElementById("threejs-container");
     const captureBtn = document.getElementById("capture-btn");
     const backTo3dBtn = document.getElementById("back-to-3d-btn");
@@ -332,6 +333,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 // Load GLB with all separated parts
                 const partsInfo = await viewer3d.loadGLB(data.glb_url);
                 has3DModel = true;
+                currentJewelryGlbUrl = data.glb_url;
 
                 viewer3d.onPartSelected = (part) => {
                     if (part) {
@@ -647,12 +649,14 @@ document.addEventListener("DOMContentLoaded", () => {
 
                 console.log(`[App] GLB ready: ${data.glb_url}, loading with GLTFLoader...`);
                 partsInfo = await viewer3d.loadGLB(data.glb_url);
+                currentJewelryGlbUrl = data.glb_url;
                 console.log(`[App] GLB loaded: ${partsInfo.length} parts`);
             } else {
                 // ===== STL FLOW (Auto / Height) =====
                 const stlUrl = `/stl-files/${encodeURIComponent(stlFile)}`;
                 console.log(`[App] Loading STL with separation mode: ${separationMode}`);
                 partsInfo = await viewer3d.loadSTL(stlUrl, materialSelect.value, true, separationMode);
+                currentJewelryGlbUrl = null; // STL mode — no GLB URL to recall
                 console.log(`[App] Loaded ${partsInfo.length} parts`);
             }
 
@@ -1706,6 +1710,385 @@ document.addEventListener("DOMContentLoaded", () => {
         if (currentImageData) {
             drawModeBadge.classList.add("visible");
             renderInfo.textContent = "Draw a circle around the area you want to edit";
+        }
+    }
+
+    // ===================================================================
+    //  DIAMOND STUDIO — AI Diamond Generation + 3D Placement
+    // ===================================================================
+
+    const diamondCutSelect = document.getElementById('diamond-cut-select');
+    const diamondColorSelect = document.getElementById('diamond-color-select');
+    const diamondSizeSlider = document.getElementById('diamond-size-slider');
+    const diamondSizeValue = document.getElementById('diamond-size-value');
+    const generateDiamondBtn = document.getElementById('generate-diamond-btn');
+    const diamondProgress = document.getElementById('diamond-progress');
+    const diamondProgressText = document.getElementById('diamond-progress-text');
+    const diamondPreview = document.getElementById('diamond-preview');
+    const diamondPreviewImg = document.getElementById('diamond-preview-img');
+    const diamondPreviewLabel = document.getElementById('diamond-preview-label');
+    const placeDiamondBtn = document.getElementById('place-diamond-btn');
+    const regenerateDiamondBtn = document.getElementById('regenerate-diamond-btn');
+    const diamondPlacementStatus = document.getElementById('diamond-placement-status');
+    const diamondPlacementText = document.getElementById('diamond-placement-text');
+
+    // GLB Upload elements
+    const diamondGlbInput = document.getElementById('diamond-glb-input');
+    const diamondGlbUploadBtn = document.getElementById('diamond-glb-upload-btn');
+    const diamondGlbPreview = document.getElementById('diamond-glb-preview');
+    const diamondGlbName = document.getElementById('diamond-glb-name');
+    const diamondGlbRemove = document.getElementById('diamond-glb-remove');
+    const diamondGlbViewBtn = document.getElementById('diamond-glb-view-btn');
+    const diamondGlbPlaceBtn = document.getElementById('diamond-glb-place-btn');
+
+    let generatedDiamondImageUrl = null;
+    let diamondPlacementMode = false;
+    let diamondPlacementHandler = null;
+    let uploadedDiamondGlbUrl = null;
+
+    // Diamond size slider
+    if (diamondSizeSlider) {
+        diamondSizeSlider.addEventListener('input', () => {
+            diamondSizeValue.textContent = `${parseFloat(diamondSizeSlider.value).toFixed(2)} ct`;
+        });
+    }
+
+    // Cut name formatter
+    function formatCutName(cut) {
+        const names = {
+            'round_brilliant': 'Round Brilliant',
+            'princess': 'Princess',
+            'oval': 'Oval',
+            'pear': 'Pear',
+            'marquise': 'Marquise',
+            'cushion': 'Cushion',
+            'emerald_cut': 'Emerald Cut',
+            'heart': 'Heart',
+            'asscher': 'Asscher',
+            'radiant': 'Radiant',
+        };
+        return names[cut] || cut;
+    }
+
+    function formatColorName(color) {
+        const names = {
+            'colorless': 'Colorless',
+            'fancy_yellow': 'Fancy Yellow',
+            'fancy_pink': 'Fancy Pink',
+            'fancy_blue': 'Fancy Blue',
+            'fancy_green': 'Fancy Green',
+            'fancy_red': 'Fancy Red',
+            'champagne': 'Champagne',
+            'black': 'Black',
+        };
+        return names[color] || color;
+    }
+
+    // Generate Diamond
+    if (generateDiamondBtn) {
+        generateDiamondBtn.addEventListener('click', handleGenerateDiamond);
+    }
+
+    // Regenerate (same settings)
+    if (regenerateDiamondBtn) {
+        regenerateDiamondBtn.addEventListener('click', handleGenerateDiamond);
+    }
+
+    async function handleGenerateDiamond() {
+        const cut = diamondCutSelect.value;
+        const color = diamondColorSelect.value;
+        const size = `${parseFloat(diamondSizeSlider.value).toFixed(2)} carat`;
+
+        generateDiamondBtn.disabled = true;
+        diamondProgress.style.display = 'flex';
+        diamondProgressText.textContent = '✨ Generating diamond with AI…';
+        diamondPreview.style.display = 'none';
+        renderInfo.textContent = '💎 Generating diamond image…';
+
+        try {
+            const res = await fetch('/api/generate-diamond', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ cut, color, size }),
+            });
+
+            const data = await res.json();
+
+            if (data.error) {
+                throw new Error(data.error);
+            }
+
+            if (data.success && data.image) {
+                // Show preview
+                diamondPreviewImg.src = data.image;
+                generatedDiamondImageUrl = data.image_url || data.image;
+                diamondPreviewLabel.textContent = `${formatCutName(cut)} · ${formatColorName(color)} · ${size}`;
+                diamondPreview.style.display = 'block';
+                renderInfo.textContent = `💎 Diamond generated! Click "Place on Jewelry" to add it to your model.`;
+            } else {
+                renderInfo.textContent = '⚠️ Diamond generation failed.';
+            }
+        } catch (err) {
+            console.error('[Diamond] Error:', err);
+            renderInfo.textContent = `❌ Diamond error: ${err.message}`;
+        } finally {
+            generateDiamondBtn.disabled = false;
+            diamondProgress.style.display = 'none';
+        }
+    }
+
+    // Place Diamond on Jewelry
+    if (placeDiamondBtn) {
+        placeDiamondBtn.addEventListener('click', () => {
+            if (!viewer3d || !has3DModel) {
+                alert('Please load a 3D model first before placing diamonds.');
+                return;
+            }
+            if (!generatedDiamondImageUrl) {
+                alert('Please generate a diamond first.');
+                return;
+            }
+
+            if (diamondPlacementMode) {
+                // Cancel placement mode
+                exitDiamondPlacementMode();
+            } else {
+                // Enter placement mode
+                enterDiamondPlacementMode();
+            }
+        });
+    }
+
+    function enterDiamondPlacementMode() {
+        diamondPlacementMode = true;
+        placeDiamondBtn.innerHTML = `
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <line x1="18" y1="6" x2="6" y2="18" />
+                <line x1="6" y1="6" x2="18" y2="18" />
+            </svg>
+            <span>Cancel Placement</span>
+        `;
+        placeDiamondBtn.style.background = 'linear-gradient(135deg, #ef4444 0%, #dc2626 100%)';
+
+        diamondPlacementStatus.style.display = 'flex';
+        diamondPlacementText.textContent = 'Click anywhere on the 3D model to place diamond…';
+        renderInfo.textContent = '💎 PLACEMENT MODE — Click on the jewelry to place a diamond';
+
+        // Add click handler to the Three.js canvas
+        const canvas = threejsContainer.querySelector('canvas');
+        if (canvas) {
+            diamondPlacementHandler = (event) => {
+                event.stopPropagation();
+                event.preventDefault();
+
+                const diamondScale = parseFloat(diamondSizeSlider.value);
+                const result = viewer3d.placeDiamondAtClick(event, generatedDiamondImageUrl, diamondScale);
+
+                if (result.success) {
+                    diamondPlacementText.textContent = `✅ Diamond placed on "${result.partName}"! Click again to add more.`;
+                    renderInfo.textContent = `💎 Diamond placed on "${result.partName}" — Click to add more or cancel`;
+                } else {
+                    diamondPlacementText.textContent = '⚠️ Click directly on the jewelry model surface.';
+                }
+            };
+
+            // Use mousedown instead of click to avoid conflict with orbit controls
+            canvas.addEventListener('click', diamondPlacementHandler);
+        }
+    }
+
+    function exitDiamondPlacementMode() {
+        diamondPlacementMode = false;
+        placeDiamondBtn.innerHTML = `
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 2L2 7l10 5 10-5-10-5z" />
+                <path d="M2 17l10 5 10-5" />
+                <path d="M2 12l10 5 10-5" />
+            </svg>
+            <span>Place on Jewelry</span>
+        `;
+        placeDiamondBtn.style.background = '';
+
+        diamondPlacementStatus.style.display = 'none';
+        renderInfo.textContent = '💎 Diamond placement complete!';
+
+        // Remove click handler
+        const canvas = threejsContainer.querySelector('canvas');
+        if (canvas && diamondPlacementHandler) {
+            canvas.removeEventListener('click', diamondPlacementHandler);
+            diamondPlacementHandler = null;
+        }
+    }
+
+    // ===================================================================
+    //  DIAMOND GLB UPLOAD — Upload & View/Place Diamond GLB Files
+    // ===================================================================
+
+    // Upload button triggers file input
+    if (diamondGlbUploadBtn && diamondGlbInput) {
+        diamondGlbUploadBtn.addEventListener('click', () => {
+            diamondGlbInput.click();
+        });
+
+        diamondGlbInput.addEventListener('change', async (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            const ext = file.name.split('.').pop().toLowerCase();
+            if (!['glb', 'gltf'].includes(ext)) {
+                alert('Only .glb and .gltf files are allowed.');
+                return;
+            }
+
+            renderInfo.textContent = `⏳ Uploading ${file.name}…`;
+            diamondGlbUploadBtn.disabled = true;
+
+            try {
+                const formData = new FormData();
+                formData.append('file', file);
+
+                const res = await fetch('/api/upload-diamond-glb', {
+                    method: 'POST',
+                    body: formData,
+                });
+
+                const data = await res.json();
+                if (data.error) throw new Error(data.error);
+
+                if (data.success) {
+                    uploadedDiamondGlbUrl = data.url;
+                    diamondGlbName.textContent = data.name;
+                    diamondGlbPreview.style.display = 'block';
+                    renderInfo.textContent = `💎 Diamond "${data.name}" uploaded (${data.size_kb}KB). View or place it!`;
+                }
+            } catch (err) {
+                console.error('[Diamond GLB] Upload error:', err);
+                renderInfo.textContent = `❌ Upload failed: ${err.message}`;
+            } finally {
+                diamondGlbUploadBtn.disabled = false;
+                diamondGlbInput.value = '';
+            }
+        });
+    }
+
+    // Remove uploaded GLB
+    if (diamondGlbRemove) {
+        diamondGlbRemove.addEventListener('click', () => {
+            uploadedDiamondGlbUrl = null;
+            diamondGlbPreview.style.display = 'none';
+            renderInfo.textContent = 'Diamond removed.';
+        });
+    }
+
+    // View in 3D — Load the diamond GLB as main model in the viewer
+    if (diamondGlbViewBtn) {
+        diamondGlbViewBtn.addEventListener('click', () => {
+            if (!uploadedDiamondGlbUrl) {
+                alert('No diamond GLB uploaded.');
+                return;
+            }
+
+            renderInfo.textContent = '💎 Loading diamond in 3D viewer…';
+
+            // Load as a GLB model in the viewer
+            if (viewer3d) {
+                viewer3d.loadGLB(uploadedDiamondGlbUrl);
+                has3DModel = true;
+                // Note: don't overwrite currentJewelryGlbUrl here - diamond is temporary view
+                renderInfo.textContent = '💎 Diamond loaded in 3D viewer!';
+            } else {
+                alert('3D viewer not initialized. Please upload or select an STL file first.');
+            }
+        });
+    }
+
+    // Place uploaded GLB diamond on jewelry
+    if (diamondGlbPlaceBtn) {
+        diamondGlbPlaceBtn.addEventListener('click', async () => {
+            if (!viewer3d || !has3DModel) {
+                alert('Please load a 3D jewelry model first.');
+                return;
+            }
+            if (!uploadedDiamondGlbUrl) {
+                alert('No diamond GLB uploaded.');
+                return;
+            }
+
+            if (diamondPlacementMode) {
+                exitGlbDiamondPlacement();
+            } else {
+                // If we were viewing the diamond, reload the jewelry first
+                if (currentJewelryGlbUrl) {
+                    renderInfo.textContent = '⏳ Reloading jewelry model…';
+                    try {
+                        await viewer3d.loadGLB(currentJewelryGlbUrl);
+                        has3DModel = true;
+                        renderInfo.textContent = '💎 Jewelry loaded. Click on it to place diamond!';
+                    } catch (err) {
+                        renderInfo.textContent = `❌ Failed to reload jewelry: ${err.message}`;
+                        return;
+                    }
+                }
+                enterGlbDiamondPlacement();
+            }
+        });
+    }
+
+    function enterGlbDiamondPlacement() {
+        diamondPlacementMode = true;
+        diamondGlbPlaceBtn.innerHTML = `
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <line x1="18" y1="6" x2="6" y2="18" />
+                <line x1="6" y1="6" x2="18" y2="18" />
+            </svg>
+            <span>Cancel</span>
+        `;
+        diamondGlbPlaceBtn.style.background = 'linear-gradient(135deg, #ef4444 0%, #dc2626 100%)';
+
+        diamondPlacementStatus.style.display = 'flex';
+        diamondPlacementText.textContent = 'Click on the jewelry to place diamond GLB…';
+        renderInfo.textContent = '💎 PLACEMENT MODE — Click on jewelry to place the diamond model';
+
+        const canvas = threejsContainer.querySelector('canvas');
+        if (canvas) {
+            diamondPlacementHandler = (event) => {
+                event.stopPropagation();
+                event.preventDefault();
+
+                const diamondScale = parseFloat(diamondSizeSlider.value);
+                // Use placeDiamondGlbAtClick which loads the GLB at the click point
+                const result = viewer3d.placeDiamondAtClick(event, uploadedDiamondGlbUrl, diamondScale);
+
+                if (result.success) {
+                    diamondPlacementText.textContent = `✅ Diamond placed on "${result.partName}"!`;
+                    renderInfo.textContent = `💎 Diamond placed on "${result.partName}"`;
+                } else {
+                    diamondPlacementText.textContent = '⚠️ Click directly on the jewelry surface.';
+                }
+            };
+            canvas.addEventListener('click', diamondPlacementHandler);
+        }
+    }
+
+    function exitGlbDiamondPlacement() {
+        diamondPlacementMode = false;
+        diamondGlbPlaceBtn.innerHTML = `
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M12 2L2 7l10 5 10-5-10-5z" />
+                <path d="M2 17l10 5 10-5" />
+            </svg>
+            <span>Place on Jewelry</span>
+        `;
+        diamondGlbPlaceBtn.style.background = '';
+
+        diamondPlacementStatus.style.display = 'none';
+        renderInfo.textContent = '💎 Placement complete!';
+
+        const canvas = threejsContainer.querySelector('canvas');
+        if (canvas && diamondPlacementHandler) {
+            canvas.removeEventListener('click', diamondPlacementHandler);
+            diamondPlacementHandler = null;
         }
     }
 

@@ -2940,3 +2940,410 @@ input[type="color"]:hover::-webkit-color-swatch {
 .color-picker-apply:active {
     transform: translateY(0);
 }
+
+/* ===================================================
+   Diamond Studio — AI Diamond Generation + 3D Placement
+   =================================================== */
+
+.diamond-studio {
+    animation: fadeInScale 0.4s ease-out;
+}
+
+.diamond-ai-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2px 8px;
+    background: linear-gradient(135deg, #60a5fa 0%, #a78bfa 50%, #f472b6 100%);
+    color: #fff;
+    font-size: 0.6rem;
+    font-weight: 800;
+    border-radius: 100px;
+    letter-spacing: 0.08em;
+    margin-left: auto;
+    text-transform: uppercase;
+    box-shadow: 0 2px 8px rgba(96, 165, 250, 0.3);
+}
+
+/* Generate Diamond Button */
+.btn-diamond-generate {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    width: 100%;
+    padding: 12px;
+    border: none;
+    border-radius: var(--radius);
+    background: linear-gradient(135deg, #60a5fa 0%, #818cf8 50%, #a78bfa 100%);
+    color: #fff;
+    font-family: var(--font);
+    font-size: 0.88rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all var(--transition);
+    box-shadow: 0 4px 20px rgba(96, 165, 250, 0.3);
+    position: relative;
+    overflow: hidden;
+}
+
+.btn-diamond-generate::before {
+    content: '';
+    position: absolute;
+    top: -50%;
+    left: -50%;
+    width: 200%;
+    height: 200%;
+    background: linear-gradient(45deg, transparent 30%, rgba(255,255,255,0.1) 50%, transparent 70%);
+    animation: diamondShimmer 3s ease-in-out infinite;
+}
+
+@keyframes diamondShimmer {
+    0% { transform: translateX(-100%) rotate(45deg); }
+    100% { transform: translateX(100%) rotate(45deg); }
+}
+
+.btn-diamond-generate:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 6px 28px rgba(96, 165, 250, 0.45);
+}
+
+.btn-diamond-generate:active {
+    transform: translateY(0);
+}
+
+.btn-diamond-generate:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+    transform: none;
+}
+
+/* Diamond Progress */
+.diamond-progress {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 10px;
+    animation: fadeInScale 0.3s ease-out;
+}
+
+.diamond-progress-bar {
+    height: 4px;
+    background: rgba(255, 255, 255, 0.08);
+    border-radius: 100px;
+    overflow: hidden;
+}
+
+.diamond-progress-fill {
+    height: 100%;
+    background: linear-gradient(90deg, #60a5fa, #a78bfa, #f472b6, #60a5fa);
+    background-size: 200% 100%;
+    border-radius: 100px;
+    animation: diamondProgressAnim 2s ease-in-out infinite, diamondProgressGradient 3s linear infinite;
+}
+
+@keyframes diamondProgressAnim {
+    0% { width: 5%; }
+    50% { width: 75%; }
+    100% { width: 5%; }
+}
+
+@keyframes diamondProgressGradient {
+    0% { background-position: 0% 50%; }
+    100% { background-position: 200% 50%; }
+}
+
+#diamond-progress-text {
+    font-size: 0.7rem;
+    color: #60a5fa;
+    font-weight: 500;
+}
+
+/* Diamond Preview */
+.diamond-preview {
+    margin-top: 12px;
+    animation: fadeInScale 0.5s ease-out;
+}
+
+.diamond-preview-image-wrap {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 1;
+    border-radius: var(--radius);
+    overflow: hidden;
+    background: radial-gradient(circle at 50% 40%, #1a1c2e, #0c0e14);
+    border: 1px solid rgba(96, 165, 250, 0.2);
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+}
+
+.diamond-preview-image-wrap img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    position: relative;
+    z-index: 2;
+    animation: diamondFloat 4s ease-in-out infinite;
+}
+
+@keyframes diamondFloat {
+    0%, 100% { transform: translateY(0) scale(1); }
+    50% { transform: translateY(-4px) scale(1.02); }
+}
+
+.diamond-preview-glow {
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(circle at 50% 50%,
+        rgba(96, 165, 250, 0.15) 0%,
+        rgba(167, 139, 250, 0.08) 40%,
+        transparent 70%);
+    animation: diamondGlowPulse 3s ease-in-out infinite;
+    z-index: 1;
+    pointer-events: none;
+}
+
+@keyframes diamondGlowPulse {
+    0%, 100% { opacity: 0.6; transform: scale(1); }
+    50% { opacity: 1; transform: scale(1.05); }
+}
+
+.diamond-preview-info {
+    padding: 8px 0;
+    text-align: center;
+}
+
+#diamond-preview-label {
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: var(--text-secondary);
+    letter-spacing: 0.02em;
+}
+
+.diamond-preview-actions {
+    display: flex;
+    gap: 6px;
+    margin-top: 4px;
+}
+
+/* Place on Jewelry Button */
+.btn-place-diamond {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 10px;
+    border: none;
+    border-radius: var(--radius-sm);
+    background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+    color: #fff;
+    font-family: var(--font);
+    font-size: 0.82rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all var(--transition);
+    box-shadow: 0 3px 12px rgba(16, 185, 129, 0.25);
+}
+
+.btn-place-diamond:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 5px 20px rgba(16, 185, 129, 0.4);
+}
+
+.btn-place-diamond:active {
+    transform: translateY(0);
+}
+
+.btn-place-diamond:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+    transform: none;
+}
+
+/* Regenerate Button */
+.btn-regenerate-diamond {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: rgba(255, 255, 255, 0.04);
+    color: var(--text-secondary);
+    cursor: pointer;
+    transition: all var(--transition);
+    flex-shrink: 0;
+}
+
+.btn-regenerate-diamond:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: rgba(167, 139, 250, 0.08);
+}
+
+/* Diamond Placement Status */
+.diamond-placement-status {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    border-radius: var(--radius-sm);
+    background: rgba(16, 185, 129, 0.06);
+    border: 1px solid rgba(16, 185, 129, 0.2);
+    margin-top: 8px;
+    animation: fadeInScale 0.3s ease-out;
+}
+
+.diamond-placement-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #10b981;
+    flex-shrink: 0;
+    animation: pulse3d 2s ease-in-out infinite;
+}
+
+#diamond-placement-text {
+    font-size: 0.72rem;
+    font-weight: 500;
+    color: #10b981;
+}
+
+/* Diamond OR Divider */
+.diamond-divider {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 12px 0;
+}
+
+.diamond-divider::before,
+.diamond-divider::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: var(--border);
+}
+
+.diamond-divider span {
+    font-size: 0.65rem;
+    font-weight: 700;
+    color: var(--text-muted);
+    letter-spacing: 0.1em;
+}
+
+/* Upload Diamond GLB Button */
+.btn-diamond-upload {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    width: 100%;
+    padding: 12px;
+    border: 2px dashed rgba(96, 165, 250, 0.3);
+    border-radius: var(--radius);
+    background: rgba(96, 165, 250, 0.04);
+    color: var(--text-secondary);
+    font-family: var(--font);
+    font-size: 0.85rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all var(--transition);
+}
+
+.btn-diamond-upload:hover {
+    border-color: #60a5fa;
+    color: #60a5fa;
+    background: rgba(96, 165, 250, 0.08);
+    transform: translateY(-1px);
+    box-shadow: 0 4px 16px rgba(96, 165, 250, 0.15);
+}
+
+.btn-diamond-upload:hover svg {
+    stroke: #60a5fa;
+}
+
+.btn-diamond-upload svg {
+    transition: stroke var(--transition);
+}
+
+/* Uploaded GLB Diamond Preview */
+.diamond-glb-preview {
+    margin-top: 10px;
+    border: 1px solid rgba(96, 165, 250, 0.2);
+    border-radius: var(--radius-sm);
+    background: rgba(96, 165, 250, 0.04);
+    overflow: hidden;
+    animation: fadeInScale 0.4s ease-out;
+}
+
+.diamond-glb-preview-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 12px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.diamond-glb-preview-header svg {
+    color: #60a5fa;
+    flex-shrink: 0;
+}
+
+.diamond-glb-name {
+    flex: 1;
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: var(--text-primary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.diamond-glb-remove {
+    background: none;
+    border: none;
+    color: var(--text-muted);
+    cursor: pointer;
+    font-size: 0.8rem;
+    padding: 2px 6px;
+    border-radius: 4px;
+    transition: all var(--transition);
+    flex-shrink: 0;
+}
+
+.diamond-glb-remove:hover {
+    color: var(--danger);
+    background: rgba(239, 68, 68, 0.12);
+}
+
+.diamond-glb-actions {
+    display: flex;
+    gap: 6px;
+    padding: 8px 12px;
+}
+
+.btn-diamond-view-3d {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 8px;
+    border: 1px solid rgba(96, 165, 250, 0.3);
+    border-radius: 6px;
+    background: rgba(96, 165, 250, 0.06);
+    color: #60a5fa;
+    font-family: var(--font);
+    font-size: 0.75rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all var(--transition);
+}
+
+.btn-diamond-view-3d:hover {
+    background: rgba(96, 165, 250, 0.15);
+    border-color: #60a5fa;
+    transform: translateY(-1px);
+}

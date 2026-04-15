@@ -1030,6 +1030,206 @@ class Viewer3D {
         this.controls.dispose();
         if (this.envMap) this.envMap.dispose();
     }
+
+    /* ========== Diamond 3D Geometry — Parametric Brilliant Cut ========== */
+    createDiamondGeometry(scale = 1.0) {
+        /*
+         * Creates a brilliant-cut diamond geometry.
+         * Crown (top): table + star facets + bezel facets + upper girdle facets
+         * Pavilion (bottom): main pavilion facets converging to culet
+         * 
+         * We use a simplified but visually accurate approach:
+         * - Octagonal crown with table
+         * - Octagonal pavilion cone
+         */
+        const segments = 8;
+        const crownHeight = 0.35 * scale;
+        const pavilionDepth = 0.65 * scale;
+        const girdleRadius = 0.5 * scale;
+        const tableRadius = 0.32 * scale;
+        const culetRadius = 0.01 * scale;
+
+        const vertices = [];
+        const indices = [];
+
+        // Generate girdle vertices (ring at the widest point)
+        const girdleVerts = [];
+        for (let i = 0; i < segments; i++) {
+            const angle = (i / segments) * Math.PI * 2;
+            girdleVerts.push(
+                Math.cos(angle) * girdleRadius,
+                0,
+                Math.sin(angle) * girdleRadius
+            );
+        }
+
+        // Table vertices (smaller ring at top)
+        const tableVerts = [];
+        for (let i = 0; i < segments; i++) {
+            const angle = (i / segments) * Math.PI * 2 + Math.PI / segments;
+            tableVerts.push(
+                Math.cos(angle) * tableRadius,
+                crownHeight,
+                Math.sin(angle) * tableRadius
+            );
+        }
+
+        // Build vertices array
+        // 0..segments-1: girdle
+        // segments..2*segments-1: table ring
+        // 2*segments: crown center (table center)
+        // 2*segments+1: culet (bottom point)
+        for (let i = 0; i < segments; i++) {
+            vertices.push(girdleVerts[i * 3], girdleVerts[i * 3 + 1], girdleVerts[i * 3 + 2]);
+        }
+        for (let i = 0; i < segments; i++) {
+            vertices.push(tableVerts[i * 3], tableVerts[i * 3 + 1], tableVerts[i * 3 + 2]);
+        }
+        // Crown center
+        vertices.push(0, crownHeight, 0);
+        // Culet
+        vertices.push(0, -pavilionDepth, 0);
+
+        const crownCenter = segments * 2;
+        const culet = segments * 2 + 1;
+
+        // Crown faces: table polygon (fan from center)
+        for (let i = 0; i < segments; i++) {
+            const next = (i + 1) % segments;
+            indices.push(crownCenter, segments + i, segments + next);
+        }
+
+        // Crown star facets: triangles from table to girdle
+        for (let i = 0; i < segments; i++) {
+            const next = (i + 1) % segments;
+            // From girdle point up to two adjacent table points
+            indices.push(i, segments + i, segments + ((i + segments - 1) % segments));
+            // From table point down to two adjacent girdle points
+            indices.push(segments + i, next, i);
+        }
+
+        // Pavilion faces: fan from culet to girdle
+        for (let i = 0; i < segments; i++) {
+            const next = (i + 1) % segments;
+            indices.push(culet, next, i);
+        }
+
+        // Build BufferGeometry
+        const posArray = new Float32Array(vertices);
+        const idxArray = new Uint16Array(indices);
+
+        const geometry = new THREE.BufferGeometry();
+        geometry.setAttribute('position', new THREE.BufferAttribute(posArray, 3));
+        geometry.setIndex(new THREE.BufferAttribute(idxArray, 1));
+        geometry.computeVertexNormals();
+
+        return geometry;
+    }
+
+    /* ========== Place Diamond on Jewelry ========== */
+    placeDiamond(intersectPoint, intersectNormal, diamondImageUrl = null, diamondScale = 1.0) {
+        /*
+         * Places a 3D diamond at the given intersection point on the jewelry model.
+         * The diamond is oriented so its table faces outward along the surface normal.
+         */
+        if (!this.diamonds) this.diamonds = [];
+
+        const geometry = this.createDiamondGeometry(this.meshRadius * 0.08 * diamondScale);
+
+        // Diamond material — glass-like with refraction
+        const diamondColor = new THREE.Color(0.95, 0.95, 1.0);
+        const mat = new THREE.MeshPhysicalMaterial({
+            color: diamondColor,
+            metalness: 0.0,
+            roughness: 0.0,
+            transmission: 0.92,
+            ior: 2.42,          // Diamond's real IOR
+            thickness: 0.5,
+            envMapIntensity: 3.0,
+            clearcoat: 1.0,
+            clearcoatRoughness: 0.0,
+            specularIntensity: 1.0,
+            specularColor: new THREE.Color(1, 1, 1),
+            transparent: true,
+            opacity: 0.95,
+        });
+
+        // If diamond image provided, use as env map / texture
+        if (diamondImageUrl) {
+            const textureLoader = new THREE.TextureLoader();
+            textureLoader.load(diamondImageUrl, (texture) => {
+                texture.mapping = THREE.EquirectangularReflectionMapping;
+                mat.envMap = texture;
+                mat.envMapIntensity = 2.0;
+                mat.needsUpdate = true;
+            });
+        }
+
+        const diamondMesh = new THREE.Mesh(geometry, mat);
+
+        // Position at intersection point, slightly offset along normal
+        const offset = intersectNormal.clone().multiplyScalar(this.meshRadius * 0.02);
+        diamondMesh.position.copy(intersectPoint).add(offset);
+
+        // Orient the diamond: its Y-axis should align with the surface normal
+        const up = new THREE.Vector3(0, 1, 0);
+        const quaternion = new THREE.Quaternion();
+        quaternion.setFromUnitVectors(up, intersectNormal.clone().normalize());
+        diamondMesh.quaternion.copy(quaternion);
+
+        diamondMesh.userData.isDiamond = true;
+        diamondMesh.userData.diamondIndex = this.diamonds.length;
+
+        // Add sparkle light near the diamond
+        const sparkleLight = new THREE.PointLight(0xaaccff, 0.5, this.meshRadius * 0.5);
+        sparkleLight.position.copy(diamondMesh.position).add(
+            intersectNormal.clone().multiplyScalar(this.meshRadius * 0.05)
+        );
+        this.scene.add(sparkleLight);
+
+        this.scene.add(diamondMesh);
+        this.diamonds.push({ mesh: diamondMesh, light: sparkleLight });
+
+        return diamondMesh;
+    }
+
+    /* ========== Place Diamond at Click Position ========== */
+    placeDiamondAtClick(event, diamondImageUrl, diamondScale = 1.0) {
+        const rect = this.renderer.domElement.getBoundingClientRect();
+        const mouse = new THREE.Vector2(
+            ((event.clientX - rect.left) / rect.width) * 2 - 1,
+            -((event.clientY - rect.top) / rect.height) * 2 + 1
+        );
+
+        const raycaster = new THREE.Raycaster();
+        raycaster.setFromCamera(mouse, this.camera);
+        const intersects = raycaster.intersectObjects(this.parts, false);
+
+        if (intersects.length > 0) {
+            const hit = intersects[0];
+            const diamond = this.placeDiamond(hit.point, hit.face.normal, diamondImageUrl, diamondScale);
+            return {
+                success: true,
+                position: hit.point,
+                partName: hit.object.userData.partName || 'Unknown',
+                diamond: diamond,
+            };
+        }
+
+        return { success: false };
+    }
+
+    /* ========== Remove All Diamonds ========== */
+    removeDiamonds() {
+        if (!this.diamonds) return;
+        this.diamonds.forEach(({ mesh, light }) => {
+            this.scene.remove(mesh);
+            mesh.geometry.dispose();
+            mesh.material.dispose();
+            if (light) this.scene.remove(light);
+        });
+        this.diamonds = [];
+    }
 }
 
 /* ---------- Expose to non-module scripts ---------- */
