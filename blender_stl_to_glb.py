@@ -290,8 +290,13 @@ def smart_separate(imported_obj, target_parts=8):
     return parts
 
 
+# Uniform neutral color for all parts (silver/gray) — users click to color
+NEUTRAL_COLOR = (0.75, 0.75, 0.75, 1.0)  # Silver gray
+
+
 def name_and_color_parts(parts):
-    """Sort parts by Z position (top to bottom) and assign names + materials"""
+    """Sort parts by Z position (top to bottom) and assign names + neutral material.
+    Parts start uncolored so users can click to choose colors."""
     if not parts:
         return []
 
@@ -335,9 +340,8 @@ def name_and_color_parts(parts):
         # Clear existing materials
         obj.data.materials.clear()
 
-        # Create and assign a colored material
-        color = PART_COLORS[i % len(PART_COLORS)]
-        mat = create_material(f"Mat_{name}", color, metallic=0.85, roughness=0.15)
+        # Assign uniform neutral color — NO auto-coloring per part
+        mat = create_material(f"Mat_{name}", NEUTRAL_COLOR, metallic=0.85, roughness=0.15)
         obj.data.materials.append(mat)
 
         named_parts.append(obj)

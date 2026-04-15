@@ -234,6 +234,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
             // Header click → select in 3D + expand
             card.querySelector('.part-card-header').addEventListener('click', (e) => {
+                e.stopPropagation(); // Prevent document handler from closing popup
                 if (e.target.classList.contains('part-card-picker')) return;
                 if (viewer3d) viewer3d.selectPartByIndex(idx);
                 const colors = card.querySelector('.part-card-colors');
@@ -336,10 +337,12 @@ document.addEventListener("DOMContentLoaded", () => {
                     if (part) {
                         selectedPart3D = part;
                         syncPartSelection(part.userData.partIndex);
+                        syncPartsStripSelection(part.userData.partIndex);
                         showColorPickerPopup(part);
                     } else {
                         selectedPart3D = null;
                         syncPartSelection(null);
+                        syncPartsStripSelection(-1);
                         hideColorPickerPopup();
                     }
                 };
@@ -347,6 +350,9 @@ document.addEventListener("DOMContentLoaded", () => {
                 buildPartsList(partsInfo);
                 partsManager.style.display = 'block';
                 switchTo3D();
+
+                // Build the parts strip with thumbnails
+                buildPartsStrip(partsInfo);
 
                 const totalParts = data.total_parts || partsInfo.length;
                 renderInfo.textContent = `\u2705 Blender GLB: ${totalParts} parts \u2014 Click any part to color it!`;
@@ -657,10 +663,12 @@ document.addEventListener("DOMContentLoaded", () => {
                 if (part) {
                     selectedPart3D = part;
                     syncPartSelection(part.userData.partIndex);
+                    syncPartsStripSelection(part.userData.partIndex);
                     showColorPickerPopup(part);
                 } else {
                     selectedPart3D = null;
                     syncPartSelection(null);
+                    syncPartsStripSelection(-1);
                     hideColorPickerPopup();
                 }
             };
@@ -682,6 +690,13 @@ document.addEventListener("DOMContentLoaded", () => {
 
             switchTo3D();
 
+            // Build parts strip for Blender-separated models
+            if (separationMode === 'blender' && partsInfo && partsInfo.length > 1) {
+                buildPartsStrip(partsInfo);
+            } else {
+                hidePartsStrip();
+            }
+
             const elapsed = ((performance.now() - startTime) / 1000).toFixed(1);
             const pc = partsInfo ? partsInfo.length : 0;
             const modeNames = { auto: 'Auto', height: 'Height', blender: 'Blender GLB' };
@@ -697,11 +712,152 @@ document.addEventListener("DOMContentLoaded", () => {
     });
 
     // ===================================================================
+    //  PARTS STRIP — Dual View (individual parts at top, assembled below)
+    // ===================================================================
+
+    const partsStripContainer = document.getElementById('parts-strip-container');
+    const partsStripScroll = document.getElementById('parts-strip-scroll');
+    const partsStripCount = document.getElementById('parts-strip-count');
+    const partsStripToggle = document.getElementById('parts-strip-toggle');
+    let partsStripCards = []; // Track card elements for syncing
+
+    // Toggle collapse/expand
+    if (partsStripToggle) {
+        partsStripToggle.addEventListener('click', () => {
+            partsStripScroll.classList.toggle('collapsed');
+            partsStripToggle.classList.toggle('collapsed');
+        });
+    }
+
+    function buildPartsStrip(partsInfo) {
+        if (!partsStripContainer || !partsStripScroll || !viewer3d) return;
+
+        partsStripScroll.innerHTML = '';
+        partsStripCards = [];
+        partsStripCount.textContent = partsInfo.length;
+
+        // Wait a frame for rendering to be ready, then capture thumbnails
+        requestAnimationFrame(() => {
+            partsInfo.forEach((info, idx) => {
+                const card = document.createElement('div');
+                card.className = 'part-card';
+                card.dataset.partIndex = idx;
+
+                // Capture thumbnail of this individual part
+                let thumbSrc = '';
+                try {
+                    thumbSrc = viewer3d.capturePartThumbnail(idx, 256) || '';
+                } catch (e) {
+                    console.warn(`[PartsStrip] Could not capture thumbnail for part ${idx}:`, e);
+                }
+
+                // Get current color of the part
+                const part = viewer3d.parts[idx];
+                let hexColor = '#888888';
+                if (part && part.material && part.material.color) {
+                    const c = part.material.color;
+                    const toHex = (v) => Math.round(v * 255).toString(16).padStart(2, '0');
+                    hexColor = '#' + toHex(c.r) + toHex(c.g) + toHex(c.b);
+                }
+
+                card.innerHTML = `
+                    <div class="part-card-thumbnail">
+                        ${thumbSrc ? `<img src="${thumbSrc}" alt="${info.name}">` : '<span style="color:var(--text-muted);font-size:0.6rem">No preview</span>'}
+                        <div class="part-card-swatch" style="background:${hexColor}"></div>
+                    </div>
+                    <div class="part-card-info">
+                        <div class="part-card-name" title="${info.name}">${info.name.replace(/_/g, ' ')}</div>
+                    </div>
+                    <input type="color" class="part-card-color-input" value="${hexColor}">
+                `;
+
+                // Click card → select part in 3D + show color picker
+                card.addEventListener('click', (e) => {
+                    e.stopPropagation(); // Prevent document handler from closing popup
+                    if (e.target.classList.contains('part-card-color-input')) return;
+                    // Select in 3D viewer
+                    if (viewer3d && viewer3d.parts[idx]) {
+                        viewer3d.selectPart(idx);
+                        selectedPart3D = viewer3d.parts[idx];
+                        syncPartSelection(idx);
+                        showColorPickerPopup(viewer3d.parts[idx]);
+                    }
+                    // Highlight this card
+                    partsStripCards.forEach(c => c.classList.remove('selected'));
+                    card.classList.add('selected');
+                });
+
+                // Double-click card → open color picker
+                card.addEventListener('dblclick', () => {
+                    const colorInput = card.querySelector('.part-card-color-input');
+                    if (colorInput) colorInput.click();
+                });
+
+                // Color input change → update 3D part + card swatch
+                const colorInput = card.querySelector('.part-card-color-input');
+                if (colorInput) {
+                    colorInput.addEventListener('input', (e) => {
+                        const hex = e.target.value;
+                        // Parse hex to r,g,b (0-1)
+                        const r = parseInt(hex.slice(1, 3), 16) / 255;
+                        const g = parseInt(hex.slice(3, 5), 16) / 255;
+                        const b = parseInt(hex.slice(5, 7), 16) / 255;
+                        if (viewer3d && viewer3d.parts[idx]) {
+                            viewer3d.parts[idx].material.color.setRGB(r, g, b);
+                            viewer3d.parts[idx].userData.originalColor = [r, g, b];
+                        }
+                        // Update swatch
+                        const swatch = card.querySelector('.part-card-swatch');
+                        if (swatch) swatch.style.background = hex;
+                        // Re-capture thumbnail with new color
+                        try {
+                            const newThumb = viewer3d.capturePartThumbnail(idx, 256);
+                            const img = card.querySelector('.part-card-thumbnail img');
+                            if (img && newThumb) img.src = newThumb;
+                        } catch (err) { /* non-critical */ }
+                    });
+                }
+
+                partsStripScroll.appendChild(card);
+                partsStripCards.push(card);
+            });
+        });
+
+        // Show the strip
+        partsStripContainer.style.display = 'block';
+        partsStripScroll.classList.remove('collapsed');
+        partsStripToggle.classList.remove('collapsed');
+    }
+
+    function hidePartsStrip() {
+        if (partsStripContainer) partsStripContainer.style.display = 'none';
+        partsStripCards = [];
+    }
+
+    /** Sync strip card selection when part is selected in 3D viewer */
+    function syncPartsStripSelection(partIndex) {
+        partsStripCards.forEach((card, i) => {
+            card.classList.toggle('selected', i === partIndex);
+            if (i === partIndex) {
+                card.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+            }
+        });
+    }
+
+    // ===================================================================
     //  3D COLOR PICKER POPUP — Instant color change on click
     // ===================================================================
 
+    let _popupCreatedAt = 0; // Timestamp guard — prevents instant dismissal
+
     function showColorPickerPopup(part) {
-        hideColorPickerPopup();
+        // Immediately remove old popup (no fade-out delay when replacing)
+        if (colorPickerPopup && colorPickerPopup.parentNode) {
+            colorPickerPopup.remove();
+            colorPickerPopup = null;
+        }
+
+        _popupCreatedAt = Date.now();
 
         colorPickerPopup = document.createElement('div');
         colorPickerPopup.className = 'color-picker-popup';
@@ -731,27 +887,45 @@ document.addEventListener("DOMContentLoaded", () => {
             </div>
         `;
 
+        // Prevent clicks inside popup from propagating to document handler
+        colorPickerPopup.addEventListener('click', (e) => e.stopPropagation());
+
         document.body.appendChild(colorPickerPopup);
 
-        // Position near the viewport center
-        setTimeout(() => {
-            colorPickerPopup.style.opacity = '1';
-            colorPickerPopup.style.transform = 'translate(-50%, -50%) scale(1)';
-        }, 10);
+        // Animate in after a frame (CSS transition needs initial state first)
+        requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+                if (colorPickerPopup) {
+                    colorPickerPopup.style.opacity = '1';
+                    colorPickerPopup.style.transform = 'translate(-50%, -50%) scale(1)';
+                }
+            });
+        });
 
         // Close button
-        colorPickerPopup.querySelector('.color-picker-close').addEventListener('click', () => {
+        colorPickerPopup.querySelector('.color-picker-close').addEventListener('click', (e) => {
+            e.stopPropagation();
             hideColorPickerPopup();
             if (viewer3d) viewer3d._deselectPart();
         });
 
         // Preset color swatches - instant change
         colorPickerPopup.querySelectorAll('.color-swatch-3d').forEach(btn => {
-            btn.addEventListener('click', () => {
+            btn.addEventListener('click', (e) => {
+                e.stopPropagation();
                 const color = btn.dataset.color;
                 if (viewer3d && selectedPart3D) {
                     viewer3d.setPartColor(parseInt(color.replace('#', '0x')));
                     renderInfo.textContent = `✨ Changed ${selectedPart3D.userData.partName} to ${btn.title} instantly!`;
+                    // Update parts list card color indicator
+                    const idx = selectedPart3D.userData.partIndex;
+                    const indicator = partsList.querySelector(`[data-part-index="${idx}"] .part-card-color-indicator`);
+                    if (indicator) indicator.style.background = color;
+                    // Update parts strip swatch
+                    if (partsStripCards[idx]) {
+                        const swatch = partsStripCards[idx].querySelector('.part-card-swatch');
+                        if (swatch) swatch.style.background = color;
+                    }
                 }
             });
         });
@@ -760,13 +934,15 @@ document.addEventListener("DOMContentLoaded", () => {
         const customInput = colorPickerPopup.querySelector('.color-picker-input');
         const applyBtn = colorPickerPopup.querySelector('.color-picker-apply');
 
-        customInput.addEventListener('input', () => {
+        customInput.addEventListener('input', (e) => {
+            e.stopPropagation();
             if (viewer3d && selectedPart3D) {
                 viewer3d.setPartColor(parseInt(customInput.value.replace('#', '0x')));
             }
         });
 
-        applyBtn.addEventListener('click', () => {
+        applyBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
             if (viewer3d && selectedPart3D) {
                 viewer3d.setPartColor(parseInt(customInput.value.replace('#', '0x')));
                 renderInfo.textContent = `✨ Changed ${selectedPart3D.userData.partName} to ${customInput.value} instantly!`;
@@ -776,20 +952,29 @@ document.addEventListener("DOMContentLoaded", () => {
 
     function hideColorPickerPopup() {
         if (colorPickerPopup) {
-            colorPickerPopup.style.opacity = '0';
-            colorPickerPopup.style.transform = 'translate(-50%, -50%) scale(0.9)';
+            const popup = colorPickerPopup;
+            colorPickerPopup = null; // Clear ref immediately to prevent re-entry
+            popup.style.opacity = '0';
+            popup.style.transform = 'translate(-50%, -50%) scale(0.9)';
             setTimeout(() => {
-                if (colorPickerPopup && colorPickerPopup.parentNode) {
-                    colorPickerPopup.remove();
+                if (popup.parentNode) {
+                    popup.remove();
                 }
-                colorPickerPopup = null;
-            }, 200);
+            }, 250);
         }
     }
 
     // Close popup when clicking outside
+    // Uses a 300ms guard so the click that CREATED the popup doesn't immediately close it
     document.addEventListener('click', (e) => {
-        if (colorPickerPopup && !colorPickerPopup.contains(e.target) && !threejsContainer.contains(e.target)) {
+        if (!colorPickerPopup) return;
+        // Guard: ignore clicks within 300ms of popup creation (same event cycle)
+        if (Date.now() - _popupCreatedAt < 300) return;
+        const inPopup = colorPickerPopup.contains(e.target);
+        const in3D = threejsContainer.contains(e.target);
+        const inStrip = partsStripContainer && partsStripContainer.contains(e.target);
+        const inManager = partsManager && partsManager.contains(e.target);
+        if (!inPopup && !in3D && !inStrip && !inManager) {
             hideColorPickerPopup();
             if (viewer3d) viewer3d._deselectPart();
         }

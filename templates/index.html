@@ -179,6 +179,21 @@
                     <div class="spinner"></div>
                     <p>Rendering…</p>
                 </div>
+                <!-- ===== Parts Strip (shown after Blender separation) ===== -->
+                <div id="parts-strip-container" class="parts-strip-container" style="display:none;">
+                    <div class="parts-strip-header">
+                        <span class="parts-strip-title">🧩 Individual Parts</span>
+                        <span id="parts-strip-count" class="parts-strip-count">0</span>
+                        <button id="parts-strip-toggle" class="parts-strip-toggle" title="Collapse/Expand">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <polyline points="18 15 12 9 6 15" />
+                            </svg>
+                        </button>
+                    </div>
+                    <div id="parts-strip-scroll" class="parts-strip-scroll">
+                        <!-- Part cards injected by JS -->
+                    </div>
+                </div>
                 <!-- Three.js 3D Viewer -->
                 <div id="threejs-container" style="display:none;"></div>
                 <!-- Rendered image + draw overlay (2D mode) -->

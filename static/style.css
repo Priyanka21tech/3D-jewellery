@@ -2525,3 +2525,418 @@ input[type="color"]:hover::-webkit-color-swatch {
     color: var(--accent);
     background: rgba(167, 139, 250, 0.08);
 }
+
+/* ===================================================
+   Parts Strip — Dual View (Individual Parts + Assembled)
+   =================================================== */
+
+.parts-strip-container {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 180px;
+    z-index: 20;
+    background: rgba(12, 14, 20, 0.92);
+    backdrop-filter: blur(16px);
+    border-left: 1px solid rgba(167, 139, 250, 0.2);
+    border-radius: 0 var(--radius-lg) var(--radius-lg) 0;
+    animation: slideRight 0.4s ease-out;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+@keyframes slideRight {
+    from { transform: translateX(100%); opacity: 0; }
+    to { transform: translateX(0); opacity: 1; }
+}
+
+.parts-strip-header {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 10px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    flex-shrink: 0;
+}
+
+.parts-strip-title {
+    font-size: 0.68rem;
+    font-weight: 700;
+    color: var(--text-primary);
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.parts-strip-count {
+    background: var(--accent-gradient);
+    color: #fff;
+    font-size: 0.65rem;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 100px;
+    line-height: 1.4;
+}
+
+.parts-strip-toggle {
+    margin-left: auto;
+    background: none;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--text-secondary);
+    cursor: pointer;
+    padding: 4px 8px;
+    display: flex;
+    align-items: center;
+    transition: all var(--transition);
+}
+
+.parts-strip-toggle:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+}
+
+.parts-strip-toggle.collapsed svg {
+    transform: rotate(180deg);
+}
+
+.parts-strip-scroll {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 8px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    scroll-behavior: smooth;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(167, 139, 250, 0.3) transparent;
+    flex: 1;
+}
+
+.parts-strip-scroll::-webkit-scrollbar {
+    width: 4px;
+}
+
+.parts-strip-scroll::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+.parts-strip-scroll::-webkit-scrollbar-thumb {
+    background: rgba(167, 139, 250, 0.3);
+    border-radius: 100px;
+}
+
+.parts-strip-scroll.collapsed {
+    display: none;
+}
+
+/* Individual Part Card */
+.parts-strip-scroll .part-card {
+    flex-shrink: 0;
+    width: 100%;
+    background: rgba(255, 255, 255, 0.04);
+    border: 2px solid rgba(255, 255, 255, 0.08);
+    border-radius: 10px;
+    overflow: hidden;
+    cursor: pointer;
+    transition: all 0.25s ease;
+    position: relative;
+}
+
+.parts-strip-scroll .part-card:hover {
+    border-color: rgba(167, 139, 250, 0.5);
+    transform: translateY(-2px);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+}
+
+.part-card.selected {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--accent-glow), 0 8px 24px rgba(0, 0, 0, 0.4);
+}
+
+.part-card-thumbnail {
+    width: 100%;
+    height: 110px;
+    background: rgba(0, 0, 0, 0.3);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    overflow: hidden;
+}
+
+.part-card-thumbnail img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+}
+
+.part-card-thumbnail canvas {
+    width: 100%;
+    height: 100%;
+}
+
+/* Color swatch overlay on thumbnail */
+.part-card-swatch {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    border: 2px solid rgba(255, 255, 255, 0.5);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+}
+
+.part-card-info {
+    padding: 6px 8px;
+    text-align: center;
+}
+
+.part-card-name {
+    font-size: 0.62rem;
+    font-weight: 600;
+    color: var(--text-secondary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    line-height: 1.3;
+}
+
+.part-card-faces {
+    font-size: 0.55rem;
+    color: var(--text-muted);
+    margin-top: 1px;
+}
+
+/* Color picker input hidden inside the card */
+.part-card-color-input {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    width: 100%;
+    height: 0;
+    opacity: 0;
+    border: none;
+    padding: 0;
+}
+
+/* When viewport has parts strip, adjust 3D container */
+.viewport.has-parts-strip #threejs-container {
+    top: auto;
+}
+
+/* ===================================================
+   Viewport Dual Layout (when parts strip is visible)
+   =================================================== */
+.viewport.dual-layout {
+    flex-direction: column;
+    align-items: stretch;
+}
+
+.viewport.dual-layout #threejs-container {
+    position: relative;
+    flex: 1;
+    border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+}
+
+/* Assembled label */
+.assembled-label {
+    position: absolute;
+    bottom: 56px;
+    left: 16px;
+    z-index: 15;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 12px;
+    background: rgba(20, 18, 35, 0.8);
+    border: 1px solid rgba(16, 185, 129, 0.25);
+    border-radius: 100px;
+    color: #10b981;
+    font-size: 0.68rem;
+    font-weight: 600;
+    backdrop-filter: blur(8px);
+    pointer-events: none;
+    animation: fadeInScale 0.4s ease-out;
+}
+
+/* ===================================================
+   3D Color Picker Popup — Instant Part Coloring
+   =================================================== */
+
+.color-picker-popup {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%) scale(0.9);
+    z-index: 9999;
+    width: 320px;
+    background: rgba(18, 20, 30, 0.96);
+    backdrop-filter: blur(24px) saturate(1.3);
+    -webkit-backdrop-filter: blur(24px) saturate(1.3);
+    border: 1px solid rgba(167, 139, 250, 0.3);
+    border-radius: var(--radius-lg);
+    box-shadow:
+        0 20px 60px rgba(0, 0, 0, 0.6),
+        0 0 40px rgba(167, 139, 250, 0.15),
+        inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    opacity: 0;
+    transition: opacity 0.25s ease, transform 0.25s ease;
+    overflow: hidden;
+    pointer-events: auto;
+}
+
+.color-picker-popup[style*="opacity: 1"],
+.color-picker-popup.visible {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+}
+
+.color-picker-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 18px;
+    background: rgba(167, 139, 250, 0.06);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.color-picker-title {
+    font-size: 0.88rem;
+    font-weight: 700;
+    color: var(--text-primary);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.color-picker-close {
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    color: var(--text-secondary);
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 0.8rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: all var(--transition);
+    flex-shrink: 0;
+}
+
+.color-picker-close:hover {
+    background: rgba(239, 68, 68, 0.15);
+    border-color: rgba(239, 68, 68, 0.3);
+    color: var(--danger);
+}
+
+.color-picker-swatches {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 8px;
+    padding: 16px 18px;
+}
+
+.color-swatch-3d {
+    width: 100%;
+    aspect-ratio: 1;
+    border-radius: 10px;
+    border: 2px solid rgba(255, 255, 255, 0.1);
+    cursor: pointer;
+    transition: all 0.2s ease;
+    padding: 0;
+    position: relative;
+    overflow: hidden;
+}
+
+.color-swatch-3d::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: linear-gradient(135deg, rgba(255,255,255,0.2) 0%, transparent 60%);
+    pointer-events: none;
+}
+
+.color-swatch-3d:hover {
+    transform: scale(1.18);
+    border-color: rgba(255, 255, 255, 0.5);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+    z-index: 2;
+}
+
+.color-swatch-3d:active {
+    transform: scale(1.05);
+}
+
+.color-picker-custom {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 18px 16px;
+    border-top: 1px solid rgba(255, 255, 255, 0.05);
+    background: rgba(0, 0, 0, 0.15);
+}
+
+.color-picker-custom label {
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--text-secondary);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    flex-shrink: 0;
+    margin-bottom: 0;
+}
+
+.color-picker-input {
+    width: 40px;
+    height: 32px;
+    border: 2px solid rgba(255, 255, 255, 0.12);
+    border-radius: 8px;
+    cursor: pointer;
+    background: transparent;
+    padding: 0;
+    flex-shrink: 0;
+}
+
+.color-picker-input::-webkit-color-swatch-wrapper {
+    padding: 2px;
+}
+
+.color-picker-input::-webkit-color-swatch {
+    border: none;
+    border-radius: 5px;
+}
+
+.color-picker-apply {
+    flex: 1;
+    padding: 8px 16px;
+    background: var(--accent-gradient);
+    border: none;
+    border-radius: 8px;
+    color: #fff;
+    font-family: var(--font);
+    font-size: 0.78rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all var(--transition);
+    box-shadow: 0 2px 10px var(--accent-glow);
+}
+
+.color-picker-apply:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 4px 16px rgba(167, 139, 250, 0.4);
+}
+
+.color-picker-apply:active {
+    transform: translateY(0);
+}

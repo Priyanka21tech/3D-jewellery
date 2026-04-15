@@ -24,7 +24,10 @@ const JHUMKA_ZONE_NAMES = [
     "Base Pendants",
 ];
 
-/* Distinct part colors for visual differentiation */
+/* Neutral color for all parts initially - users click to assign colors */
+const NEUTRAL_COLOR = [0.75, 0.75, 0.75]; // Silver gray
+
+/* Distinct part colors (used only for Randomize feature) */
 const PART_COLORS = [
     [1.0, 0.85, 0.52],   // Gold
     [0.98, 0.98, 1.0],   // Silver
@@ -367,10 +370,10 @@ class Viewer3D {
             console.log(`[Viewer3D] Separated into ${partGeoms.length} parts${usedHeightZones ? ' (height zones)' : ' (loose parts)'}`);
 
             partGeoms.forEach((partGeom, idx) => {
-                // ALWAYS use distinct colors for height zones
-                const partColor = PART_COLORS[idx % PART_COLORS.length];
+                // Use neutral color - users click to assign colors
+                const partColor = NEUTRAL_COLOR;
 
-                console.log(`[Viewer3D] Part ${idx}: color = [${partColor.join(', ')}]`);
+                console.log(`[Viewer3D] Part ${idx}: neutral color (click to change)`);
 
                 const mat = new THREE.MeshPhysicalMaterial({
                     color: new THREE.Color(partColor[0], partColor[1], partColor[2]),
@@ -384,7 +387,7 @@ class Viewer3D {
                 const partMesh = new THREE.Mesh(partGeom, mat);
                 partMesh.userData.partIndex = idx;
                 partMesh.userData.partName = this._getPartName(idx, partGeoms.length, partGeom, usedHeightZones);
-                partMesh.userData.originalColor = partColor;
+                partMesh.userData.originalColor = [...partColor];
                 this.scene.add(partMesh);
                 this.parts.push(partMesh);
             });
@@ -461,13 +464,8 @@ class Viewer3D {
             geom.translate(-center.x, -center.y, -center.z);
             geom.computeVertexNormals();
 
-            // Use the color from Blender's material, or assign a distinct color
-            let partColor;
-            if (mesh.material && mesh.material.color) {
-                partColor = [mesh.material.color.r, mesh.material.color.g, mesh.material.color.b];
-            } else {
-                partColor = PART_COLORS[idx % PART_COLORS.length];
-            }
+            // Use neutral color for all parts - users click to assign colors
+            const partColor = [...NEUTRAL_COLOR];
 
             const mat = new THREE.MeshPhysicalMaterial({
                 color: new THREE.Color(partColor[0], partColor[1], partColor[2]),
@@ -483,7 +481,7 @@ class Viewer3D {
             partMesh.userData.partName = mesh.name || `Part ${idx + 1}`;
             partMesh.userData.originalColor = partColor;
 
-            console.log(`[Viewer3D]   Part ${idx}: "${partMesh.userData.partName}" (${geom.attributes.position.count} verts)`);
+            console.log(`[Viewer3D]   Part ${idx}: "${partMesh.userData.partName}" neutral color (${geom.attributes.position.count} verts)`);
 
             this.scene.add(partMesh);
             this.parts.push(partMesh);
@@ -522,7 +520,7 @@ class Viewer3D {
 
             geometry.computeVertexNormals();
 
-            const partColor = PART_COLORS[idx % PART_COLORS.length];
+            const partColor = [...NEUTRAL_COLOR];
             const mat = new THREE.MeshPhysicalMaterial({
                 color: new THREE.Color(partColor[0], partColor[1], partColor[2]),
                 metalness: def.metalness,
@@ -823,6 +821,13 @@ class Viewer3D {
         });
     }
 
+    /* ========== Public: select part by index ========== */
+    selectPart(index) {
+        if (index >= 0 && index < this.parts.length) {
+            this._selectPart(this.parts[index]);
+        }
+    }
+
     /* ========== Select Part by Index (from UI panel) ========== */
     selectPartByIndex(index) {
         if (index >= 0 && index < this.parts.length) {
@@ -941,6 +946,69 @@ class Viewer3D {
         this.controls.update();
 
         return dataUrl;
+    }
+
+    /* ========== Capture a Single Part Thumbnail ========== */
+    capturePartThumbnail(partIndex, size = 256) {
+        if (partIndex < 0 || partIndex >= this.parts.length) return null;
+        const savedVisibility = this.parts.map(p => p.visible);
+        const savedPos = this.camera.position.clone();
+        const savedTarget = this.controls.target.clone();
+        const savedAspect = this.camera.aspect;
+        const savedBg = this.scene.background.clone();
+
+        // Use dark background for better contrast with silver/gray parts
+        this.scene.background = new THREE.Color(0x1a1c28);
+
+        this.parts.forEach((p, i) => { p.visible = (i === partIndex); });
+        const part = this.parts[partIndex];
+        part.geometry.computeBoundingBox();
+        const box = part.geometry.boundingBox;
+        const partCenter = new THREE.Vector3();
+        box.getCenter(partCenter);
+        const partSphere = box.getBoundingSphere(new THREE.Sphere());
+        const partRadius = partSphere.radius;
+        this.camera.aspect = 1;
+        this.camera.updateProjectionMatrix();
+        const dist = partRadius * 2.8;
+        this.camera.position.set(
+            partCenter.x + dist * 0.6,
+            partCenter.y + dist * 0.3,
+            partCenter.z + dist * 0.8
+        );
+        this.camera.lookAt(partCenter);
+        const rt = new THREE.WebGLRenderTarget(size, size);
+        this.renderer.setRenderTarget(rt);
+        this.renderer.render(this.scene, this.camera);
+        this.renderer.setRenderTarget(null);
+        const pixels = new Uint8Array(size * size * 4);
+        this.renderer.readRenderTargetPixels(rt, 0, 0, size, size, pixels);
+        rt.dispose();
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        const imageData = ctx.createImageData(size, size);
+        for (let y = 0; y < size; y++) {
+            for (let x = 0; x < size; x++) {
+                const srcIdx = ((size - 1 - y) * size + x) * 4;
+                const dstIdx = (y * size + x) * 4;
+                imageData.data[dstIdx] = pixels[srcIdx];
+                imageData.data[dstIdx + 1] = pixels[srcIdx + 1];
+                imageData.data[dstIdx + 2] = pixels[srcIdx + 2];
+                imageData.data[dstIdx + 3] = pixels[srcIdx + 3];
+            }
+        }
+        ctx.putImageData(imageData, 0, 0);
+        this.parts.forEach((p, i) => { p.visible = savedVisibility[i]; });
+        this.scene.background = savedBg; // Restore original background
+        this.camera.aspect = savedAspect;
+        this.camera.updateProjectionMatrix();
+        this.camera.position.copy(savedPos);
+        this.controls.target.copy(savedTarget);
+        this.camera.lookAt(savedTarget);
+        this.controls.update();
+        return canvas.toDataURL('image/png');
     }
 
     /* ========== Resize ========== */
