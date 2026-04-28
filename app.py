@@ -907,19 +907,55 @@ def api_convert_to_glb():
         return jsonify({"error": str(e)}), 500
 
 
-# ---------- Diamond Studio — AI Diamond Generation ----------
+# ---------- Diamond Studio — Pre-generated 3D Diamonds ----------
 
-DIAMOND_OUTPUT_DIR = os.path.join(os.path.dirname(__file__), "uploads_stl", "diamonds")
-os.makedirs(DIAMOND_OUTPUT_DIR, exist_ok=True)
+DIAMOND_DIR = os.path.join(os.path.dirname(__file__), "static", "diamonds")
+os.makedirs(DIAMOND_DIR, exist_ok=True)
 
 DIAMOND_GLB_DIR = os.path.join(os.path.dirname(__file__), "uploads_stl", "diamond_glb")
 os.makedirs(DIAMOND_GLB_DIR, exist_ok=True)
 
+# Pre-generated 3D diamond catalog
+DIAMOND_CATALOG = [
+    {
+        "id": "round_brilliant",
+        "name": "Round Brilliant",
+        "color": "Colorless (D-Grade)",
+        "description": "Classic 57-facet round brilliant cut with exceptional fire and brilliance",
+        "filename": "round_brilliant.png",
+        "image_url": "/static/diamonds/round_brilliant.png",
+    },
+    {
+        "id": "princess_blue",
+        "name": "Princess Cut",
+        "color": "Fancy Blue",
+        "description": "Square princess cut with deep sapphire-blue hue and brilliant chevron faceting",
+        "filename": "princess_blue.png",
+        "image_url": "/static/diamonds/princess_blue.png",
+    },
+    {
+        "id": "oval_pink",
+        "name": "Oval Cut",
+        "color": "Fancy Pink",
+        "description": "Elegant oval brilliant cut with delicate rose-pink body color",
+        "filename": "oval_pink.png",
+        "image_url": "/static/diamonds/oval_pink.png",
+    },
+    {
+        "id": "heart_red",
+        "name": "Heart Shape",
+        "color": "Fancy Red",
+        "description": "Rare heart-shaped diamond with deep crimson-red body color",
+        "filename": "heart_red.png",
+        "image_url": "/static/diamonds/heart_red.png",
+    },
+]
 
-@app.route("/diamond-images/<path:filename>")
-def serve_diamond_image(filename):
-    """Serve generated diamond images."""
-    return send_from_directory(DIAMOND_OUTPUT_DIR, filename)
+
+@app.route("/api/diamonds")
+def api_list_diamonds():
+    """Return the catalog of pre-generated 3D diamond images."""
+    return jsonify(DIAMOND_CATALOG)
 
 
 @app.route("/diamond-glb/<path:filename>")
@@ -958,127 +994,6 @@ def api_upload_diamond_glb():
         "url": f"/diamond-glb/{original_name}",
         "size_kb": os.path.getsize(dest) // 1024,
     })
-
-
-@app.route("/api/generate-diamond", methods=["POST"])
-def api_generate_diamond():
-    """
-    Generate a photorealistic diamond image using Gemini Pro.
-    Returns a 1024x1024 PNG image of the diamond on transparent/dark background.
-    """
-    t0 = time.time()
-    data = request.json or {}
-    cut = data.get("cut", "round_brilliant")
-    color = data.get("color", "colorless")
-    size_label = data.get("size", "1.0 carat")
-
-    if not GEMINI_API_KEY:
-        return jsonify({"error": "GEMINI_API_KEY not configured"}), 500
-
-    # Map cut names to descriptive prompts
-    cut_descriptions = {
-        "round_brilliant": "a perfectly symmetrical Round Brilliant cut diamond with 57 facets, viewed from a slight top-angle showing the table and crown facets",
-        "princess": "a square Princess cut diamond with sharp corners and brilliant faceting pattern, viewed from a slight angle",
-        "oval": "an elegant Oval cut diamond with elongated brilliant facets and perfect symmetry",
-        "pear": "a Pear (teardrop) shaped diamond with a pointed tip and rounded bottom, brilliant cut facets",
-        "marquise": "a Marquise (navette) cut diamond with two pointed ends and curved sides, brilliant faceting",
-        "cushion": "a Cushion cut diamond with rounded corners and large facets giving a pillow-like shape",
-        "emerald_cut": "an Emerald cut diamond with rectangular step-cut facets and cropped corners, showing hall-of-mirrors effect",
-        "heart": "a Heart shaped diamond with precise symmetrical lobes and a pointed bottom",
-        "asscher": "an Asscher cut diamond (square step cut) with cropped corners and concentric parallel facets",
-        "radiant": "a Radiant cut diamond combining brilliant-cut faceting with a rectangular shape and trimmed corners",
-    }
-
-    color_descriptions = {
-        "colorless": "perfectly colorless (D-grade), crystal clear with brilliant white fire and rainbow spectral flashes",
-        "fancy_yellow": "fancy vivid yellow (canary) diamond with intense golden-yellow body color and brilliant fire",
-        "fancy_pink": "fancy intense pink diamond with delicate rose-pink hue and exceptional brilliance",
-        "fancy_blue": "fancy deep blue diamond with rich saturated blue color reminiscent of the Hope Diamond",
-        "fancy_green": "fancy natural green diamond with subtle green body color and lively brilliance",
-        "fancy_red": "extremely rare fancy red diamond with deep crimson-red body color",
-        "champagne": "champagne/cognac diamond with warm honey-brown tones and excellent clarity",
-        "black": "natural black diamond with opaque jet-black body and subtle facet reflections on edges",
-    }
-
-    cut_desc = cut_descriptions.get(cut, cut_descriptions["round_brilliant"])
-    color_desc = color_descriptions.get(color, color_descriptions["colorless"])
-
-    diamond_prompt = (
-        f"Generate a SINGLE ultra-photorealistic image of {cut_desc}. "
-        f"The diamond is {color_desc}. "
-        f"Size: approximately {size_label}. "
-        f"\n\nCRITICAL REQUIREMENTS:\n"
-        f"- The diamond must be the ONLY object in the image, perfectly centered\n"
-        f"- Use a pure black (#000000) background for easy extraction\n"
-        f"- Show realistic light dispersion, fire (spectral colors), brilliance, and scintillation\n"
-        f"- Render with studio lighting: one key light from top-right, fill from left, subtle rim light\n"
-        f"- The diamond should appear to glow with internal light refraction\n"
-        f"- Include subtle caustic light patterns beneath/around the diamond\n"
-        f"- Photo-quality, 4K detail level, macro photography style\n"
-        f"- NO text, NO watermarks, NO labels, NO other objects\n"
-        f"- Diamond should fill about 70% of the frame\n"
-        f"- Show clear facet structure with sharp edges\n"
-    )
-
-    try:
-        client = genai.Client(api_key=GEMINI_API_KEY)
-
-        t1 = time.time()
-        response = client.models.generate_content(
-            model="gemini-3-pro-image-preview",
-            contents=[diamond_prompt],
-            config=types.GenerateContentConfig(
-                response_modalities=["TEXT", "IMAGE"],
-            ),
-        )
-        print(f"[DIAMOND] Gemini API took {time.time()-t1:.2f}s")
-
-        diamond_image_b64 = None
-        if response.candidates:
-            for part in response.candidates[0].content.parts:
-                if part.inline_data and part.inline_data.mime_type.startswith("image/"):
-                    img_bytes = part.inline_data.data
-
-                    # Resize to 1024x1024 for consistent quality
-                    img = Image.open(io.BytesIO(img_bytes))
-                    img = img.resize((1024, 1024), Image.Resampling.LANCZOS)
-
-                    # Save to file for caching
-                    diamond_id = uuid.uuid4().hex[:8]
-                    filename = f"diamond_{cut}_{color}_{diamond_id}.png"
-                    filepath = os.path.join(DIAMOND_OUTPUT_DIR, filename)
-                    img.save(filepath, format="PNG")
-
-                    # Convert to base64
-                    buf = io.BytesIO()
-                    img.save(buf, format="PNG")
-                    diamond_image_b64 = base64.b64encode(buf.getvalue()).decode()
-                    break
-
-        print(f"[DIAMOND] Total time: {time.time()-t0:.2f}s")
-
-        if diamond_image_b64:
-            return jsonify({
-                "success": True,
-                "image": f"data:image/png;base64,{diamond_image_b64}",
-                "image_url": f"/diamond-images/{filename}",
-                "cut": cut,
-                "color": color,
-                "size": size_label,
-            })
-        else:
-            text_response = ""
-            if response.candidates:
-                for part in response.candidates[0].content.parts:
-                    if part.text:
-                        text_response += part.text
-            return jsonify({
-                "error": f"AI did not generate a diamond image. Response: {text_response[:300]}"
-            }), 500
-
-    except Exception as e:
-        print(f"[DIAMOND] Error: {e}")
-        return jsonify({"error": str(e)}), 500
 
 
 if __name__ == "__main__":

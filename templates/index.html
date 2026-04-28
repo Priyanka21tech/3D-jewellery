@@ -520,65 +520,21 @@
                 </div>
             </div>
 
-            <!-- ===== Diamond Studio — AI Diamond Generation + 3D Placement ===== -->
+            <!-- ===== Diamond Studio — 3D Diamond Gallery ===== -->
             <div id="diamond-studio" class="diamond-studio">
                 <h2 class="panel-title">
-                    <span class="panel-icon">💎</span> Diamond Studio
-                    <span class="diamond-ai-badge">AI</span>
+                    <span class="panel-icon">💎</span> Diamond Gallery
+                    <span class="diamond-3d-badge">3D</span>
                 </h2>
 
-                <!-- Diamond Cut Selector -->
-                <div class="control-group">
-                    <label for="diamond-cut-select">Diamond Cut</label>
-                    <div class="custom-select-wrapper">
-                        <select id="diamond-cut-select">
-                            <option value="round_brilliant">Round Brilliant</option>
-                            <option value="princess">Princess</option>
-                            <option value="oval">Oval</option>
-                            <option value="pear">Pear (Teardrop)</option>
-                            <option value="marquise">Marquise</option>
-                            <option value="cushion">Cushion</option>
-                            <option value="emerald_cut">Emerald Cut</option>
-                            <option value="heart">Heart</option>
-                            <option value="asscher">Asscher</option>
-                            <option value="radiant">Radiant</option>
-                        </select>
+                <!-- Diamond Gallery Grid -->
+                <div id="diamond-gallery" class="diamond-gallery">
+                    <!-- Diamond cards will be injected by JS -->
+                    <div class="diamond-gallery-loading">
+                        <div class="spinner" style="width:24px;height:24px;"></div>
+                        <span>Loading diamonds…</span>
                     </div>
                 </div>
-
-                <!-- Diamond Color -->
-                <div class="control-group">
-                    <label for="diamond-color-select">Diamond Color</label>
-                    <div class="custom-select-wrapper">
-                        <select id="diamond-color-select">
-                            <option value="colorless">Colorless (D-grade)</option>
-                            <option value="fancy_yellow">Fancy Yellow (Canary)</option>
-                            <option value="fancy_pink">Fancy Pink</option>
-                            <option value="fancy_blue">Fancy Blue</option>
-                            <option value="fancy_green">Fancy Green</option>
-                            <option value="fancy_red">Fancy Red</option>
-                            <option value="champagne">Champagne</option>
-                            <option value="black">Black Diamond</option>
-                        </select>
-                    </div>
-                </div>
-
-                <!-- Diamond Size -->
-                <div class="control-group">
-                    <label for="diamond-size-slider">
-                        Size <span class="slider-value" id="diamond-size-value">1.0 ct</span>
-                    </label>
-                    <input type="range" id="diamond-size-slider" min="0.25" max="5.0" value="1.0" step="0.25">
-                </div>
-
-                <!-- Generate Diamond Button -->
-                <button id="generate-diamond-btn" class="btn-diamond-generate">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                        stroke-linecap="round" stroke-linejoin="round">
-                        <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
-                    </svg>
-                    <span>Generate Diamond with AI</span>
-                </button>
 
                 <!-- OR Divider -->
                 <div class="diamond-divider">
@@ -626,18 +582,10 @@
                     </div>
                 </div>
 
-                <!-- Diamond Generation Progress -->
-                <div id="diamond-progress" class="diamond-progress" style="display:none;">
-                    <div class="diamond-progress-bar">
-                        <div class="diamond-progress-fill"></div>
-                    </div>
-                    <span id="diamond-progress-text">Generating diamond…</span>
-                </div>
-
-                <!-- Generated Diamond Preview -->
+                <!-- Selected Diamond Preview (shown when a gallery diamond is clicked) -->
                 <div id="diamond-preview" class="diamond-preview" style="display:none;">
                     <div class="diamond-preview-image-wrap">
-                        <img id="diamond-preview-img" alt="Generated Diamond">
+                        <img id="diamond-preview-img" alt="Selected Diamond">
                         <div class="diamond-preview-glow"></div>
                     </div>
                     <div class="diamond-preview-info">
@@ -652,13 +600,6 @@
                                 <path d="M2 12l10 5 10-5" />
                             </svg>
                             <span>Place on Jewelry</span>
-                        </button>
-                        <button id="regenerate-diamond-btn" class="btn-regenerate-diamond" title="Generate again with same settings">
-                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                                stroke-width="2" stroke-linecap="round">
-                                <path d="M1 4v6h6" />
-                                <path d="M3.51 15a9 9 0 102.13-9.36L1 10" />
-                            </svg>
                         </button>
                     </div>
                 </div>

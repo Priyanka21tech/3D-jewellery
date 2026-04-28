@@ -1714,21 +1714,14 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     // ===================================================================
-    //  DIAMOND STUDIO — AI Diamond Generation + 3D Placement
+    //  DIAMOND STUDIO — 3D Diamond Gallery + Placement
     // ===================================================================
 
-    const diamondCutSelect = document.getElementById('diamond-cut-select');
-    const diamondColorSelect = document.getElementById('diamond-color-select');
-    const diamondSizeSlider = document.getElementById('diamond-size-slider');
-    const diamondSizeValue = document.getElementById('diamond-size-value');
-    const generateDiamondBtn = document.getElementById('generate-diamond-btn');
-    const diamondProgress = document.getElementById('diamond-progress');
-    const diamondProgressText = document.getElementById('diamond-progress-text');
+    const diamondGallery = document.getElementById('diamond-gallery');
     const diamondPreview = document.getElementById('diamond-preview');
     const diamondPreviewImg = document.getElementById('diamond-preview-img');
     const diamondPreviewLabel = document.getElementById('diamond-preview-label');
     const placeDiamondBtn = document.getElementById('place-diamond-btn');
-    const regenerateDiamondBtn = document.getElementById('regenerate-diamond-btn');
     const diamondPlacementStatus = document.getElementById('diamond-placement-status');
     const diamondPlacementText = document.getElementById('diamond-placement-text');
 
@@ -1741,101 +1734,77 @@ document.addEventListener("DOMContentLoaded", () => {
     const diamondGlbViewBtn = document.getElementById('diamond-glb-view-btn');
     const diamondGlbPlaceBtn = document.getElementById('diamond-glb-place-btn');
 
-    let generatedDiamondImageUrl = null;
+    let selectedDiamondImageUrl = null;
     let diamondPlacementMode = false;
     let diamondPlacementHandler = null;
     let uploadedDiamondGlbUrl = null;
 
-    // Diamond size slider
-    if (diamondSizeSlider) {
-        diamondSizeSlider.addEventListener('input', () => {
-            diamondSizeValue.textContent = `${parseFloat(diamondSizeSlider.value).toFixed(2)} ct`;
-        });
-    }
-
-    // Cut name formatter
-    function formatCutName(cut) {
-        const names = {
-            'round_brilliant': 'Round Brilliant',
-            'princess': 'Princess',
-            'oval': 'Oval',
-            'pear': 'Pear',
-            'marquise': 'Marquise',
-            'cushion': 'Cushion',
-            'emerald_cut': 'Emerald Cut',
-            'heart': 'Heart',
-            'asscher': 'Asscher',
-            'radiant': 'Radiant',
-        };
-        return names[cut] || cut;
-    }
-
-    function formatColorName(color) {
-        const names = {
-            'colorless': 'Colorless',
-            'fancy_yellow': 'Fancy Yellow',
-            'fancy_pink': 'Fancy Pink',
-            'fancy_blue': 'Fancy Blue',
-            'fancy_green': 'Fancy Green',
-            'fancy_red': 'Fancy Red',
-            'champagne': 'Champagne',
-            'black': 'Black',
-        };
-        return names[color] || color;
-    }
-
-    // Generate Diamond
-    if (generateDiamondBtn) {
-        generateDiamondBtn.addEventListener('click', handleGenerateDiamond);
-    }
-
-    // Regenerate (same settings)
-    if (regenerateDiamondBtn) {
-        regenerateDiamondBtn.addEventListener('click', handleGenerateDiamond);
-    }
-
-    async function handleGenerateDiamond() {
-        const cut = diamondCutSelect.value;
-        const color = diamondColorSelect.value;
-        const size = `${parseFloat(diamondSizeSlider.value).toFixed(2)} carat`;
-
-        generateDiamondBtn.disabled = true;
-        diamondProgress.style.display = 'flex';
-        diamondProgressText.textContent = '✨ Generating diamond with AI…';
-        diamondPreview.style.display = 'none';
-        renderInfo.textContent = '💎 Generating diamond image…';
-
+    // Load diamond gallery from API
+    async function loadDiamondGallery() {
         try {
-            const res = await fetch('/api/generate-diamond', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ cut, color, size }),
+            const res = await fetch('/api/diamonds');
+            const diamonds = await res.json();
+
+            if (!diamondGallery) return;
+            diamondGallery.innerHTML = '';
+
+            diamonds.forEach((diamond, idx) => {
+                const card = document.createElement('div');
+                card.className = 'diamond-gallery-card';
+                card.dataset.diamondId = diamond.id;
+                card.dataset.imageUrl = diamond.image_url;
+                card.title = diamond.description;
+
+                card.innerHTML = `
+                    <img class="diamond-gallery-img"
+                         src="${diamond.image_url}"
+                         alt="${diamond.name}"
+                         loading="lazy">
+                    <div class="diamond-gallery-info">
+                        <span class="diamond-gallery-name">${diamond.name}</span>
+                        <span class="diamond-gallery-color">${diamond.color}</span>
+                    </div>
+                `;
+
+                // Click to select this diamond
+                card.addEventListener('click', () => {
+                    // Toggle selection
+                    const wasSelected = card.classList.contains('selected');
+
+                    // Deselect all
+                    diamondGallery.querySelectorAll('.diamond-gallery-card').forEach(c =>
+                        c.classList.remove('selected')
+                    );
+
+                    if (wasSelected) {
+                        // Deselect
+                        selectedDiamondImageUrl = null;
+                        diamondPreview.style.display = 'none';
+                    } else {
+                        // Select
+                        card.classList.add('selected');
+                        selectedDiamondImageUrl = diamond.image_url;
+
+                        // Show preview
+                        diamondPreviewImg.src = diamond.image_url;
+                        diamondPreviewLabel.textContent = `${diamond.name} · ${diamond.color}`;
+                        diamondPreview.style.display = 'block';
+                        renderInfo.textContent = `💎 Selected: ${diamond.name} — Click "Place on Jewelry" to add it.`;
+                    }
+                });
+
+                diamondGallery.appendChild(card);
             });
-
-            const data = await res.json();
-
-            if (data.error) {
-                throw new Error(data.error);
-            }
-
-            if (data.success && data.image) {
-                // Show preview
-                diamondPreviewImg.src = data.image;
-                generatedDiamondImageUrl = data.image_url || data.image;
-                diamondPreviewLabel.textContent = `${formatCutName(cut)} · ${formatColorName(color)} · ${size}`;
-                diamondPreview.style.display = 'block';
-                renderInfo.textContent = `💎 Diamond generated! Click "Place on Jewelry" to add it to your model.`;
-            } else {
-                renderInfo.textContent = '⚠️ Diamond generation failed.';
-            }
         } catch (err) {
-            console.error('[Diamond] Error:', err);
-            renderInfo.textContent = `❌ Diamond error: ${err.message}`;
-        } finally {
-            generateDiamondBtn.disabled = false;
-            diamondProgress.style.display = 'none';
+            console.error('[Diamond Gallery] Load error:', err);
+            if (diamondGallery) {
+                diamondGallery.innerHTML = '<div class="diamond-gallery-loading"><span>Failed to load diamonds</span></div>';
+            }
         }
     }
+
+    // Load gallery on init
+    loadDiamondGallery();
 
     // Place Diamond on Jewelry
     if (placeDiamondBtn) {
@@ -1844,8 +1813,8 @@ document.addEventListener("DOMContentLoaded", () => {
                 alert('Please load a 3D model first before placing diamonds.');
                 return;
             }
-            if (!generatedDiamondImageUrl) {
-                alert('Please generate a diamond first.');
+            if (!selectedDiamondImageUrl) {
+                alert('Please select a diamond from the gallery first.');
                 return;
             }
 
@@ -1881,8 +1850,8 @@ document.addEventListener("DOMContentLoaded", () => {
                 event.stopPropagation();
                 event.preventDefault();
 
-                const diamondScale = parseFloat(diamondSizeSlider.value);
-                const result = viewer3d.placeDiamondAtClick(event, generatedDiamondImageUrl, diamondScale);
+                const diamondScale = 1.0;
+                const result = viewer3d.placeDiamondAtClick(event, selectedDiamondImageUrl, diamondScale);
 
                 if (result.success) {
                     diamondPlacementText.textContent = `✅ Diamond placed on "${result.partName}"! Click again to add more.`;
