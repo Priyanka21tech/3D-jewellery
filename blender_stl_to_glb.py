@@ -385,6 +385,17 @@ def main():
 
     import_stl(stl_path)
     imported_obj = bpy.context.selected_objects[0]
+
+
+# ↓↓↓ ADDED: vertex weld (remove duplicate vertices) ↓↓↓
+bpy.context.view_layer.objects.active = imported_obj
+bpy.ops.object.mode_set(mode='EDIT')
+bpy.ops.mesh.select_all(action='SELECT')
+bpy.ops.mesh.remove_doubles(threshold=0.0001)  # weld vertices
+bpy.ops.object.mode_set(mode='OBJECT')
+# ↑↑↑ END ↑↑↑
+
+total_verts = len(imported_obj.data.vertices)
     total_verts = len(imported_obj.data.vertices)
     total_faces = len(imported_obj.data.polygons)
     print(f"   Imported: {imported_obj.name}")

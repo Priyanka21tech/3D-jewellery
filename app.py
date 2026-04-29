@@ -63,6 +63,26 @@ MATERIALS = {
 
 # ---------- Helpers ----------
 
+def load_and_clean_mesh(stl_path):
+    """
+    Load STL and weld duplicate vertices.
+
+    WHY THIS IS NEEDED:
+    STL format has no shared vertices by spec — every triangle owns its own 3.
+    So a mesh with 1000 triangles has 3000 vertices even if the geometry is a
+    single connected shell.  Without welding:
+      - BFS / union-find sees zero shared edges → parts are duplicated
+      - seat_detection.py concavity scores are meaningless (no real adjacency)
+      - gap detection finds the same seat multiple times
+    With welding: one call fixes all of the above.
+    """
+    mesh = trimesh.load(stl_path)
+    mesh.merge_vertices(merge_tex=True)   # weld verts at same position
+    mesh.remove_duplicate_faces()         # kill doubled triangles
+    mesh.remove_degenerate_faces()        # kill zero-area triangles
+    return mesh
+
+
 def get_camera_pose(angle_deg, pitch_deg, center, distance):
     angle_rad = np.radians(angle_deg)
     pitch_rad = np.radians(pitch_deg)
@@ -91,7 +111,8 @@ def get_camera_pose(angle_deg, pitch_deg, center, distance):
 def render_stl(stl_path, angle_deg=45, pitch_deg=30, material_name="Default Gray",
                resolution=1024):
     """Render an STL file and return a PIL Image."""
-    mesh = trimesh.load(stl_path)
+    # FIXED: use cleaned mesh instead of raw trimesh.load
+    mesh = load_and_clean_mesh(stl_path)
     mesh.apply_translation(-mesh.bounding_box.centroid)
 
     mat = MATERIALS.get(material_name, MATERIALS["Default Gray"])
@@ -146,13 +167,11 @@ def index():
 
 @app.route("/api/stl-files")
 def list_stl_files():
-    # Preset STL files from images dir
     preset_files = [
         {"name": f, "source": "preset"}
         for f in os.listdir(IMAGES_DIR)
         if os.path.splitext(f)[1].lower() in ALLOWED_STL
     ]
-    # User-uploaded STL files
     uploaded_files = [
         {"name": f, "source": "uploaded"}
         for f in os.listdir(UPLOAD_STL_DIR)
@@ -169,7 +188,6 @@ def list_materials():
 @app.route("/stl-files/<path:filename>")
 def serve_stl(filename):
     """Serve raw STL files so Three.js can load them in the browser."""
-    # Check uploaded STLs first, then fall back to preset images dir
     uploaded_path = os.path.join(UPLOAD_STL_DIR, filename)
     if os.path.isfile(uploaded_path):
         return send_from_directory(UPLOAD_STL_DIR, filename)
@@ -178,7 +196,6 @@ def serve_stl(filename):
 
 @app.route("/api/upload-stl", methods=["POST"])
 def upload_stl():
-    """Upload an STL file from the user's computer."""
     if "file" not in request.files:
         return jsonify({"error": "No file provided"}), 400
     f = request.files["file"]
@@ -188,7 +205,6 @@ def upload_stl():
     original_name = secure_filename(f.filename)
     if not original_name:
         original_name = f"{uuid.uuid4().hex}.stl"
-    # Avoid overwriting: append uuid if file exists
     dest = os.path.join(UPLOAD_STL_DIR, original_name)
     if os.path.exists(dest):
         base, ext_ = os.path.splitext(original_name)
@@ -200,7 +216,6 @@ def upload_stl():
 
 @app.route("/api/delete-stl", methods=["POST"])
 def delete_stl():
-    """Delete a user-uploaded STL file."""
     data = request.json or {}
     filename = data.get("name", "")
     if not filename:
@@ -221,7 +236,6 @@ def api_render():
     material = data.get("material", "Default Gray")
     resolution = int(data.get("resolution", 1024))
 
-    # Check both preset and uploaded STL directories
     stl_path = os.path.join(IMAGES_DIR, stl_file)
     if not os.path.isfile(stl_path):
         stl_path = os.path.join(UPLOAD_STL_DIR, stl_file)
@@ -263,7 +277,7 @@ PRESET_VIEWS = {
     "left":        {"angle": 90,  "pitch": 0},
     "right":       {"angle": 270, "pitch": 0},
     "top":         {"angle": 0,   "pitch": 90},
-    "perspective":  {"angle": 45,  "pitch": 30},
+    "perspective": {"angle": 45,  "pitch": 30},
 }
 
 @app.route("/api/presets")
@@ -393,16 +407,14 @@ def api_segment():
     return jsonify({"part_name": part_name, "polygon": polygon})
 
 
-# ---------- AI Region Editing (Single Image) ----------
+# ---------- AI Region Editing ----------
 
-MAX_AI_IMAGE_DIM = 768  # Max dimension for images sent to Gemini API (balance speed vs quality)
+MAX_AI_IMAGE_DIM = 768
 
 def resize_image_bytes(image_bytes, max_dim=MAX_AI_IMAGE_DIM):
-    """Resize image bytes to fit within max_dim, keeping aspect ratio. Returns (bytes, mime_type)."""
     img = Image.open(io.BytesIO(image_bytes))
     w, h = img.size
     if w <= max_dim and h <= max_dim:
-        # Already small enough — just ensure JPEG for smaller payload
         buf = io.BytesIO()
         img_rgb = img.convert("RGB") if img.mode != "RGB" else img
         img_rgb.save(buf, format="JPEG", quality=85)
@@ -419,10 +431,6 @@ def resize_image_bytes(image_bytes, max_dim=MAX_AI_IMAGE_DIM):
 
 @app.route("/api/edit-region", methods=["POST"])
 def api_edit_region():
-    """
-    Receive ONE image (original with drawn outline) + target color.
-    Ask Gemini to recolor the outlined element and all identical ones.
-    """
     t0 = time.time()
     data = request.json or {}
     image_b64     = data.get("image_base64", "")
@@ -432,11 +440,9 @@ def api_edit_region():
 
     if not image_b64 or not target_hex:
         return jsonify({"error": "Missing required fields"}), 400
-
     if not GEMINI_API_KEY:
         return jsonify({"error": "GEMINI_API_KEY not configured"}), 500
 
-    # Strip data-URL prefix and detect MIME type
     mime_type = "image/png"
     if "," in image_b64:
         header, image_b64 = image_b64.split(",", 1)
@@ -444,12 +450,7 @@ def api_edit_region():
             mime_type = "image/jpeg"
 
     image_bytes = base64.b64decode(image_b64)
-    print(f"[EDIT-REGION] Received image: {len(image_bytes)//1024}KB, mime={mime_type}")
-
-    # Resize for Gemini API — smaller image = much faster processing
-    t1 = time.time()
     image_bytes, mime_type = resize_image_bytes(image_bytes)
-    print(f"[EDIT-REGION] Resize took {time.time()-t1:.2f}s, final size: {len(image_bytes)//1024}KB")
 
     edit_prompt = (
         f"You are a professional jewelry design assistant. Look at this jewelry image carefully. "
@@ -469,11 +470,8 @@ def api_edit_region():
 
     try:
         client = genai.Client(api_key=GEMINI_API_KEY)
-
-        t2 = time.time()
         response = client.models.generate_content(
             model="gemini-3-pro-image-preview",
-            # Note: gemini-3.1-flash-image-preview is alternate option if quality differs
             contents=[
                 types.Part.from_bytes(data=image_bytes, mime_type=mime_type),
                 edit_prompt,
@@ -482,8 +480,6 @@ def api_edit_region():
                 response_modalities=["TEXT", "IMAGE"],
             ),
         )
-        print(f"[EDIT-REGION] Gemini API took {time.time()-t2:.2f}s")
-
         edited_image_b64 = None
         if response.candidates:
             for part in response.candidates[0].content.parts:
@@ -495,18 +491,14 @@ def api_edit_region():
         print(f"[EDIT-REGION] Total time: {time.time()-t0:.2f}s")
 
         if edited_image_b64:
-            return jsonify({
-                "edited_image": f"data:image/png;base64,{edited_image_b64}"
-            })
+            return jsonify({"edited_image": f"data:image/png;base64,{edited_image_b64}"})
         else:
             text_response = ""
             if response.candidates:
                 for part in response.candidates[0].content.parts:
                     if part.text:
                         text_response += part.text
-            return jsonify({
-                "error": f"AI did not return an edited image. Response: {text_response[:300]}"
-            }), 500
+            return jsonify({"error": f"AI did not return an edited image. Response: {text_response[:300]}"}), 500
 
     except Exception as e:
         print(f"[EDIT-REGION] Error: {e}")
@@ -517,10 +509,6 @@ def api_edit_region():
 
 @app.route("/api/edit-stone", methods=["POST"])
 def api_edit_stone():
-    """
-    Replace stones in the image based on user selection.
-    Supports preset stone names and custom uploaded stone images.
-    """
     t0 = time.time()
     data = request.json or {}
     image_b64     = data.get("image_base64", "")
@@ -530,45 +518,31 @@ def api_edit_stone():
 
     if not image_b64 or not stone_name:
         return jsonify({"error": "Missing required fields"}), 400
-
     if not GEMINI_API_KEY:
         return jsonify({"error": "GEMINI_API_KEY not configured"}), 500
 
-    # Strip data-URL prefix and detect MIME type
     mime_type = "image/png"
     if "," in image_b64:
         header, image_b64 = image_b64.split(",", 1)
         if "jpeg" in header or "jpg" in header:
             mime_type = "image/jpeg"
     image_bytes = base64.b64decode(image_b64)
-    print(f"[EDIT-STONE] Received image: {len(image_bytes)//1024}KB, mime={mime_type}")
-
-    # Resize for faster API processing
     image_bytes, mime_type = resize_image_bytes(image_bytes)
-    print(f"[EDIT-STONE] After resize: {len(image_bytes)//1024}KB")
 
-    # Build content parts
-    content_parts = [
-        types.Part.from_bytes(data=image_bytes, mime_type=mime_type),
-    ]
+    content_parts = [types.Part.from_bytes(data=image_bytes, mime_type=mime_type)]
 
-    # If custom stone image is provided, include it as a reference
     if stone_img_b64:
         if "," in stone_img_b64:
             stone_img_b64 = stone_img_b64.split(",", 1)[1]
         stone_bytes = base64.b64decode(stone_img_b64)
-        # Resize custom stone image too
         stone_bytes, stone_mime = resize_image_bytes(stone_bytes, max_dim=512)
-        content_parts.append(
-            types.Part.from_bytes(data=stone_bytes, mime_type=stone_mime)
-        )
+        content_parts.append(types.Part.from_bytes(data=stone_bytes, mime_type=stone_mime))
         stone_prompt = (
             f"Image 1 has a {outline_color} outline marking a stone. Image 2 is the replacement stone.\n"
             f"Replace ALL similar stones in image 1 with image 2's stone. Remove the outline.\n"
             f"Rules: Keep metalwork unchanged. Natural look. No text/watermarks. Photorealistic."
         )
     else:
-        # Preset stone name — describe its properties
         stone_descriptions = {
             "ruby": "a deep red Ruby with crimson facets",
             "sapphire": "a royal blue Sapphire with brilliant facets",
@@ -583,11 +557,7 @@ def api_edit_stone():
             "tanzanite": "a violet-blue Tanzanite with intense color",
             "turquoise": "a Turquoise with opaque blue-green color",
         }
-        stone_desc = stone_descriptions.get(
-            stone_name.lower(),
-            f"a {stone_name} gemstone"
-        )
-
+        stone_desc = stone_descriptions.get(stone_name.lower(), f"a {stone_name} gemstone")
         stone_prompt = (
             f"This image has a {outline_color} outline marking a stone.\n"
             f"Replace ALL similar stones with {stone_desc}. Remove the outline.\n"
@@ -598,17 +568,11 @@ def api_edit_stone():
 
     try:
         client = genai.Client(api_key=GEMINI_API_KEY)
-
-        t2 = time.time()
         response = client.models.generate_content(
             model="gemini-3-pro-image-preview",
             contents=content_parts,
-            config=types.GenerateContentConfig(
-                response_modalities=["TEXT", "IMAGE"],
-            ),
+            config=types.GenerateContentConfig(response_modalities=["TEXT", "IMAGE"]),
         )
-        print(f"[EDIT-STONE] Gemini API took {time.time()-t2:.2f}s")
-
         edited_image_b64 = None
         if response.candidates:
             for part in response.candidates[0].content.parts:
@@ -620,18 +584,14 @@ def api_edit_stone():
         print(f"[EDIT-STONE] Total time: {time.time()-t0:.2f}s")
 
         if edited_image_b64:
-            return jsonify({
-                "edited_image": f"data:image/png;base64,{edited_image_b64}"
-            })
+            return jsonify({"edited_image": f"data:image/png;base64,{edited_image_b64}"})
         else:
             text_response = ""
             if response.candidates:
                 for part in response.candidates[0].content.parts:
                     if part.text:
                         text_response += part.text
-            return jsonify({
-                "error": f"AI did not return an edited image. Response: {text_response[:300]}"
-            }), 500
+            return jsonify({"error": f"AI did not return an edited image. Response: {text_response[:300]}"}), 500
 
     except Exception as e:
         print(f"[EDIT-STONE] Error: {e}")
@@ -641,13 +601,10 @@ def api_edit_stone():
 # ---------- Blender Integration ----------
 
 def find_blender():
-    """Find Blender executable on the system."""
-    # Check if blender is in PATH
     blender_in_path = shutil.which("blender")
     if blender_in_path:
         return blender_in_path
 
-    # Common Windows install paths
     common_paths = [
         r"C:\Program Files\Blender Foundation\Blender 5.1\blender.exe",
         r"C:\Program Files\Blender Foundation\Blender 5.0\blender.exe",
@@ -666,13 +623,11 @@ def find_blender():
         if os.path.isfile(path):
             return path
 
-    # Fallback: glob search for any Blender version
     import glob
     for base in [r"C:\Program Files\Blender Foundation",
                  r"C:\Program Files (x86)\Blender Foundation"]:
         matches = glob.glob(os.path.join(base, "Blender *", "blender.exe"))
         if matches:
-            # Return the latest version found
             matches.sort(reverse=True)
             return matches[0]
 
@@ -681,7 +636,6 @@ def find_blender():
 
 @app.route("/api/check-blender")
 def check_blender():
-    """Check if Blender is available on the system."""
     blender_path = find_blender()
     if blender_path:
         try:
@@ -690,11 +644,7 @@ def check_blender():
                 capture_output=True, text=True, timeout=10
             )
             version = result.stdout.strip().split("\n")[0] if result.stdout else "Unknown"
-            return jsonify({
-                "available": True,
-                "path": blender_path,
-                "version": version,
-            })
+            return jsonify({"available": True, "path": blender_path, "version": version})
         except Exception as e:
             return jsonify({"available": False, "error": str(e)})
     return jsonify({"available": False, "error": "Blender not found"})
@@ -702,55 +652,45 @@ def check_blender():
 
 @app.route("/api/separate-stl", methods=["POST"])
 def api_separate_stl():
-    """Use Blender to separate an STL file into individual parts."""
     data = request.json or {}
     stl_file = data.get("stl_file", "")
 
     if not stl_file:
         return jsonify({"error": "No STL file specified"}), 400
 
-    # Find the STL file
     stl_path = os.path.join(UPLOAD_STL_DIR, stl_file)
     if not os.path.isfile(stl_path):
         stl_path = os.path.join(IMAGES_DIR, stl_file)
     if not os.path.isfile(stl_path):
         return jsonify({"error": f"STL file not found: {stl_file}"}), 404
 
-    # Find Blender
     blender_path = find_blender()
     if not blender_path:
         return jsonify({"error": "Blender not found. Please install Blender from blender.org"}), 500
 
-    # Output directory for separated parts
     base_name = os.path.splitext(stl_file)[0]
     output_dir = os.path.join(UPLOAD_STL_DIR, "separated_parts", base_name)
     os.makedirs(output_dir, exist_ok=True)
 
-    # Run Blender separation script
     script_path = os.path.join(os.path.dirname(__file__), "blender_separate_jhumka.py")
     if not os.path.isfile(script_path):
         return jsonify({"error": "Blender separation script not found"}), 500
 
     try:
-        print(f"[BLENDER] Running separation: {stl_path} -> {output_dir}")
         result = subprocess.run(
             [blender_path, "--background", "--python", script_path,
              "--", stl_path, output_dir],
             capture_output=True, text=True, timeout=120,
             cwd=os.path.dirname(__file__),
         )
-
-        # Parse the JSON result from Blender output
         stdout = result.stdout
         json_result = None
         for line in stdout.split("\n"):
             if line.startswith("RESULT_JSON:"):
-                json_str = line[len("RESULT_JSON:"):]
-                json_result = json.loads(json_str)
+                json_result = json.loads(line[len("RESULT_JSON:"):])
                 break
 
         if json_result and json_result.get("success"):
-            # Build response with URLs for each part
             parts = []
             for part in json_result.get("parts", []):
                 parts.append({
@@ -760,12 +700,7 @@ def api_separate_stl():
                     "vertices": part.get("vertices", 0),
                     "faces": part.get("faces", 0),
                 })
-            return jsonify({
-                "success": True,
-                "total_parts": len(parts),
-                "parts": parts,
-                "blender_output": stdout[-500:] if len(stdout) > 500 else stdout,
-            })
+            return jsonify({"success": True, "total_parts": len(parts), "parts": parts})
         else:
             error_msg = "Blender separation failed"
             if json_result and json_result.get("error"):
@@ -777,13 +712,11 @@ def api_separate_stl():
     except subprocess.TimeoutExpired:
         return jsonify({"error": "Blender separation timed out (120s limit)"}), 500
     except Exception as e:
-        print(f"[BLENDER] Error: {e}")
         return jsonify({"error": str(e)}), 500
 
 
 @app.route("/api/list-separated-parts")
 def list_separated_parts():
-    """List all separated part files."""
     separated_dir = os.path.join(UPLOAD_STL_DIR, "separated_parts")
     if not os.path.exists(separated_dir):
         return jsonify({"models": {}})
@@ -802,7 +735,6 @@ def list_separated_parts():
                     })
             if parts:
                 models[model_name] = parts
-
     return jsonify({"models": models})
 
 
@@ -814,71 +746,51 @@ os.makedirs(GLB_OUTPUT_DIR, exist_ok=True)
 
 @app.route("/glb-files/<path:filename>")
 def serve_glb(filename):
-    """Serve GLB files generated by Blender."""
     return send_from_directory(GLB_OUTPUT_DIR, filename)
 
 
 @app.route("/api/convert-to-glb", methods=["POST"])
 def api_convert_to_glb():
-    """
-    Convert an STL file to GLB format using Blender.
-    Blender separates the model into named parts and exports as a single GLB.
-    """
     data = request.json or {}
     stl_file = data.get("stl_file", "")
 
     if not stl_file:
         return jsonify({"error": "No STL file specified"}), 400
 
-    # Find the STL file
     stl_path = os.path.join(UPLOAD_STL_DIR, stl_file)
     if not os.path.isfile(stl_path):
         stl_path = os.path.join(IMAGES_DIR, stl_file)
     if not os.path.isfile(stl_path):
         return jsonify({"error": f"STL file not found: {stl_file}"}), 404
 
-    # Check if GLB already exists (cache)
     base_name = os.path.splitext(stl_file)[0]
     glb_filename = f"{base_name}.glb"
     glb_path = os.path.join(GLB_OUTPUT_DIR, glb_filename)
 
-    # If cached GLB exists and is newer than STL, serve it
     if os.path.isfile(glb_path):
         if os.path.getmtime(glb_path) > os.path.getmtime(stl_path):
             print(f"[GLB] Using cached GLB: {glb_path}")
-            # Read the part info from the GLB (just return cached info)
-            return jsonify({
-                "success": True,
-                "glb_url": f"/glb-files/{glb_filename}",
-                "cached": True,
-            })
+            return jsonify({"success": True, "glb_url": f"/glb-files/{glb_filename}", "cached": True})
 
-    # Find Blender
     blender_path = find_blender()
     if not blender_path:
         return jsonify({"error": "Blender not found. Please install Blender from blender.org"}), 500
 
-    # Run the new GLB conversion script
     script_path = os.path.join(os.path.dirname(__file__), "blender_stl_to_glb.py")
     if not os.path.isfile(script_path):
         return jsonify({"error": "GLB conversion script not found"}), 500
 
     try:
-        print(f"[GLB] Converting: {stl_path} -> {glb_path}")
         result = subprocess.run(
-            [blender_path, "--background", "--python", script_path,
-             "--", stl_path, glb_path],
+            [blender_path, "--background", "--python", script_path, "--", stl_path, glb_path],
             capture_output=True, text=True, timeout=120,
             cwd=os.path.dirname(__file__),
         )
-
-        # Parse JSON result from Blender output
         stdout = result.stdout
         json_result = None
         for line in stdout.split("\n"):
             if line.startswith("RESULT_JSON:"):
-                json_str = line[len("RESULT_JSON:"):]
-                json_result = json.loads(json_str)
+                json_result = json.loads(line[len("RESULT_JSON:"):])
                 break
 
         if json_result and json_result.get("success"):
@@ -893,21 +805,16 @@ def api_convert_to_glb():
             if json_result and json_result.get("error"):
                 error_msg = json_result["error"]
             elif result.stderr:
-                # Get last few lines of stderr for debugging
                 error_msg += f": {result.stderr[-500:]}"
-            elif result.stdout:
-                error_msg += f" (stdout): {result.stdout[-500:]}"
-            print(f"[GLB] Error: {error_msg}")
             return jsonify({"error": error_msg}), 500
 
     except subprocess.TimeoutExpired:
         return jsonify({"error": "Blender conversion timed out (120s limit)"}), 500
     except Exception as e:
-        print(f"[GLB] Error: {e}")
         return jsonify({"error": str(e)}), 500
 
 
-# ---------- Diamond Studio — Pre-generated 3D Diamonds ----------
+# ---------- Diamond Studio ----------
 
 DIAMOND_DIR = os.path.join(os.path.dirname(__file__), "static", "diamonds")
 os.makedirs(DIAMOND_DIR, exist_ok=True)
@@ -915,7 +822,6 @@ os.makedirs(DIAMOND_DIR, exist_ok=True)
 DIAMOND_GLB_DIR = os.path.join(os.path.dirname(__file__), "uploads_stl", "diamond_glb")
 os.makedirs(DIAMOND_GLB_DIR, exist_ok=True)
 
-# Pre-generated 3D diamond catalog
 DIAMOND_CATALOG = [
     {
         "id": "round_brilliant",
@@ -954,19 +860,16 @@ DIAMOND_CATALOG = [
 
 @app.route("/api/diamonds")
 def api_list_diamonds():
-    """Return the catalog of pre-generated 3D diamond images."""
     return jsonify(DIAMOND_CATALOG)
 
 
 @app.route("/diamond-glb/<path:filename>")
 def serve_diamond_glb(filename):
-    """Serve uploaded diamond GLB files."""
     return send_from_directory(DIAMOND_GLB_DIR, filename)
 
 
 @app.route("/api/upload-diamond-glb", methods=["POST"])
 def api_upload_diamond_glb():
-    """Upload a diamond GLB file."""
     if "file" not in request.files:
         return jsonify({"error": "No file provided"}), 400
     f = request.files["file"]
@@ -978,7 +881,6 @@ def api_upload_diamond_glb():
     if not original_name:
         original_name = f"diamond_{uuid.uuid4().hex[:6]}.glb"
 
-    # Avoid overwriting
     dest = os.path.join(DIAMOND_GLB_DIR, original_name)
     if os.path.exists(dest):
         base, ext_ = os.path.splitext(original_name)
@@ -986,8 +888,6 @@ def api_upload_diamond_glb():
         dest = os.path.join(DIAMOND_GLB_DIR, original_name)
 
     f.save(dest)
-    print(f"[DIAMOND-GLB] Uploaded: {original_name} ({os.path.getsize(dest)//1024}KB)")
-
     return jsonify({
         "success": True,
         "name": original_name,
@@ -996,16 +896,15 @@ def api_upload_diamond_glb():
     })
 
 
+# ---------- Stone Seat Detection ----------
+
 SEATS_CACHE_DIR = os.path.join(UPLOAD_STL_DIR, "seats")
 os.makedirs(SEATS_CACHE_DIR, exist_ok=True)
 
 
 def _resolve_stl(filename: str):
-    """Resolve a user-supplied STL name against the two valid roots, blocking
-    path traversal. Mirrors serve_stl()'s precedence: uploads first, presets second."""
     if not filename:
         return None
-    # Reject absolute paths and parent-dir hops.
     if os.path.isabs(filename) or ".." in filename.replace("\\", "/").split("/"):
         return None
     for root in (UPLOAD_STL_DIR, IMAGES_DIR):
@@ -1019,11 +918,11 @@ def _resolve_stl(filename: str):
 
 @app.route("/api/seats")
 def api_seats():
-    """Detect (or fetch cached) stone-seat anchors for an STL.
-
-    Result is cached at uploads_stl/seats/<base>.seats.json and reused as long
-    as the cache file is newer than the source STL. Returns a list of
-    {center, normal, radius, depth} entries in the STL's native coordinate space.
+    """
+    Detect (or fetch cached) stone-seat anchors for an STL.
+    Cache lives at uploads_stl/seats/<base>.seats.json and is invalidated
+    when SEAT_DETECTION_VERSION bumps OR when the source STL is newer.
+    Returns list of {center, rim_center, normal, radius, depth, vertex_count}.
     """
     stl = request.args.get("stl", "")
     stl_path = _resolve_stl(stl)
@@ -1041,7 +940,6 @@ def api_seats():
                 cached = json.load(f)
             if isinstance(cached, dict) and cached.get("version") == SEAT_DETECTION_VERSION:
                 return jsonify(cached.get("seats", []))
-            # Old-format or stale-version cache: recompute and overwrite.
         except (OSError, json.JSONDecodeError):
             pass
 
@@ -1062,5 +960,3 @@ def api_seats():
 
 if __name__ == "__main__":
     app.run(debug=True, port=5000)
-
-

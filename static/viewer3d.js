@@ -52,6 +52,32 @@ const MATERIAL_DEFS = {
     "Copper": { color: [0.95, 0.64, 0.37], metalness: 1.0, roughness: 0.15 },
     "Default Gray": { color: [0.6, 0.6, 0.6], metalness: 0.5, roughness: 0.4 },
 };
+// ─── Stone materials (MeshPhysicalMaterial) ──────────────────────────────
+const STONE_MATERIAL_DEFS = {
+    diamond: { color: 0xffffff, transmission: 0.95, ior: 2.42, roughness: 0.0, thickness: 2.0 },
+    ruby: { color: 0xcc0011, transmission: 0.55, ior: 1.77, roughness: 0.05, thickness: 1.5 },
+    sapphire: { color: 0x1133cc, transmission: 0.60, ior: 1.77, roughness: 0.04, thickness: 1.5 },
+    emerald: { color: 0x00aa33, transmission: 0.50, ior: 1.58, roughness: 0.08, thickness: 1.5 },
+    amethyst: { color: 0x8833cc, transmission: 0.55, ior: 1.54, roughness: 0.06, thickness: 1.2 },
+    topaz: { color: 0xffaa33, transmission: 0.60, ior: 1.62, roughness: 0.05, thickness: 1.2 },
+    aquamarine: { color: 0x33bbcc, transmission: 0.65, ior: 1.57, roughness: 0.05, thickness: 1.2 },
+};
+
+function createStoneMaterial(stoneType) {
+    const def = STONE_MATERIAL_DEFS[stoneType] || STONE_MATERIAL_DEFS['diamond'];
+    const mat = new THREE.MeshPhysicalMaterial({
+        color: def.color,
+        transmission: def.transmission,   // light andar se guzarta hai
+        ior: def.ior,            // refraction index
+        roughness: def.roughness,
+        metalness: 0.0,
+        thickness: def.thickness,
+        reflectivity: 1.0,
+        envMapIntensity: 2.5,
+        transparent: true,
+    });
+    return mat;
+}
 
 class Viewer3D {
     constructor(container) {
@@ -1234,6 +1260,7 @@ class Viewer3D {
 
     /* ========== Diamond 3D Geometry — Parametric Brilliant Cut ========== */
     createDiamondGeometry(scale = 1.0) {
+
         /*
          * Creates a brilliant-cut diamond geometry.
          * Crown (top): table + star facets + bezel facets + upper girdle facets
@@ -1326,6 +1353,39 @@ class Viewer3D {
 
         return geometry;
     }
+
+    placeStoneAtSeat(seat, stoneType, scene) {
+        const geometry = this.createDiamondGeometry(seat.radius * 2);
+        const material = createStoneMaterial(stoneType);
+        const stone = new THREE.Mesh(geometry, material);
+
+        // ✅ Position (rim center preferred)
+        const rc = seat.rim_center || seat.center;
+        stone.position.set(rc[0], rc[1], rc[2]);
+
+        // ✅ Rotation (align with normal)
+        const normal = new THREE.Vector3(
+            seat.normal[0],
+            seat.normal[1],
+            seat.normal[2]
+        ).normalize();
+
+        const up = new THREE.Vector3(0, 1, 0);
+        const quat = new THREE.Quaternion().setFromUnitVectors(up, normal);
+        stone.setRotationFromQuaternion(quat);
+
+        // ✅ Scale (tight fit)
+        const s = seat.radius * 1.6;
+        stone.scale.set(s, s * 0.55, s);
+
+        stone.userData.isDiamond = true;
+        stone.userData.kind = 'seat';
+
+        scene.add(stone);
+        return stone;
+    }
+
+
 
     /* ========== Placement Mode (entered from app.js) ========== */
     enterPlacementMode(source) {
@@ -1504,6 +1564,30 @@ class Viewer3D {
     /* Internal — invoked by _setupClickHandler when in placement mode */
     _handlePlacementClick(placement) {
         const { point, normal, partName, radius, seat } = placement;
+
+        // 🔥 NEW: if clicked on detected seat → PERFECT FIT
+        if (seat && this.hoveredSeat && this.hoveredSeat.userData.seatData) {
+            const seatData = this.hoveredSeat.userData.seatData;
+
+            const stone = this.placeStoneAtSeat(
+                seatData,
+                "diamond",
+                this.scene
+            );
+
+            this.activeDiamond = stone;
+
+            if (this.onDiamondPlaced) {
+                this.onDiamondPlaced({
+                    mesh: stone,
+                    partName: partName,
+                    baseScale: 1,
+                });
+            }
+            return;
+        }
+
+        // ⚙️ Existing fallback (DO NOT TOUCH)
         const opts = { targetRadius: radius || null, seat: !!seat };
 
         const placeAndNotify = (placedRoot) => {
