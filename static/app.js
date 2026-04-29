@@ -292,6 +292,28 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     }
 
+    // Fetch pre-detected stone-seat anchors for an STL and apply them to the
+    // viewer. Seats are computed server-side once per STL and cached, so this
+    // is fast on repeat loads. Failures are non-fatal — placement still works
+    // via runtime rim detection if no seats come back.
+    async function fetchAndApplySeats(stlFile) {
+        if (!stlFile || !viewer3d) return;
+        try {
+            const res = await fetch(`/api/seats?stl=${encodeURIComponent(stlFile)}`);
+            if (!res.ok) {
+                console.warn(`[Seats] /api/seats returned ${res.status}`);
+                return;
+            }
+            const seats = await res.json();
+            if (Array.isArray(seats)) {
+                viewer3d.loadSeats(seats);
+                console.log(`[Seats] Loaded ${seats.length} seat anchor${seats.length === 1 ? '' : 's'} for ${stlFile}`);
+            }
+        } catch (err) {
+            console.warn('[Seats] Failed to load:', err);
+        }
+    }
+
     // ===================================================================
     //  BLENDER SEPARATION
     // ===================================================================
@@ -355,6 +377,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
                 // Build the parts strip with thumbnails
                 buildPartsStrip(partsInfo);
+
+                fetchAndApplySeats(stlFile);
 
                 const totalParts = data.total_parts || partsInfo.length;
                 renderInfo.textContent = `\u2705 Blender GLB: ${totalParts} parts \u2014 Click any part to color it!`;
@@ -691,6 +715,11 @@ document.addEventListener("DOMContentLoaded", () => {
 
             // Apply size from slider
             viewer3d.setScale(parseFloat(sizeSlider.value) / 100);
+
+            // Pre-detected stone-seat anchors so users can snap diamonds into the
+            // exact sockets in the geometry. Markers stay hidden until the user
+            // enters diamond placement mode.
+            fetchAndApplySeats(stlFile);
 
             switchTo3D();
 
@@ -1724,6 +1753,20 @@ document.addEventListener("DOMContentLoaded", () => {
     const placeDiamondBtn = document.getElementById('place-diamond-btn');
     const diamondPlacementStatus = document.getElementById('diamond-placement-status');
     const diamondPlacementText = document.getElementById('diamond-placement-text');
+    const diamondResizePanel = document.getElementById('diamond-resize-panel');
+    const diamondSizeSlider = document.getElementById('diamond-size-slider');
+    const diamondSizeValue = document.getElementById('diamond-size-value');
+    const diamondRemoveBtn = document.getElementById('diamond-remove-btn');
+    const diamondDoneBtn = document.getElementById('diamond-done-btn');
+    const diamondColorSwatches = document.getElementById('diamond-color-swatches');
+    const diamondColorCustom = document.getElementById('diamond-color-custom');
+    const diamondRotateX = document.getElementById('diamond-rotate-x');
+    const diamondRotateY = document.getElementById('diamond-rotate-y');
+    const diamondRotateZ = document.getElementById('diamond-rotate-z');
+    const diamondRotateXValue = document.getElementById('diamond-rotate-x-value');
+    const diamondRotateYValue = document.getElementById('diamond-rotate-y-value');
+    const diamondRotateZValue = document.getElementById('diamond-rotate-z-value');
+    const diamondRotateReset = document.getElementById('diamond-rotate-reset');
 
     // GLB Upload elements
     const diamondGlbInput = document.getElementById('diamond-glb-input');
@@ -1840,30 +1883,14 @@ document.addEventListener("DOMContentLoaded", () => {
         placeDiamondBtn.style.background = 'linear-gradient(135deg, #ef4444 0%, #dc2626 100%)';
 
         diamondPlacementStatus.style.display = 'flex';
-        diamondPlacementText.textContent = 'Click anywhere on the 3D model to place diamond…';
-        renderInfo.textContent = '💎 PLACEMENT MODE — Click on the jewelry to place a diamond';
+        diamondPlacementText.textContent = 'Click on a part — or click into a gap to drop the diamond there.';
+        renderInfo.textContent = '💎 PLACEMENT MODE — Hover a part, then click to place';
 
-        // Add click handler to the Three.js canvas
-        const canvas = threejsContainer.querySelector('canvas');
-        if (canvas) {
-            diamondPlacementHandler = (event) => {
-                event.stopPropagation();
-                event.preventDefault();
-
-                const diamondScale = 1.0;
-                const result = viewer3d.placeDiamondAtClick(event, selectedDiamondImageUrl, diamondScale);
-
-                if (result.success) {
-                    diamondPlacementText.textContent = `✅ Diamond placed on "${result.partName}"! Click again to add more.`;
-                    renderInfo.textContent = `💎 Diamond placed on "${result.partName}" — Click to add more or cancel`;
-                } else {
-                    diamondPlacementText.textContent = '⚠️ Click directly on the jewelry model surface.';
-                }
-            };
-
-            // Use mousedown instead of click to avoid conflict with orbit controls
-            canvas.addEventListener('click', diamondPlacementHandler);
-        }
+        wireDiamondPlacedCallback();
+        viewer3d.enterPlacementMode({
+            kind: 'parametric',
+            imageUrl: selectedDiamondImageUrl,
+        });
     }
 
     function exitDiamondPlacementMode() {
@@ -1880,14 +1907,10 @@ document.addEventListener("DOMContentLoaded", () => {
         placeDiamondBtn.style.background = '';
 
         diamondPlacementStatus.style.display = 'none';
+        if (diamondResizePanel) diamondResizePanel.style.display = 'none';
         renderInfo.textContent = '💎 Diamond placement complete!';
 
-        // Remove click handler
-        const canvas = threejsContainer.querySelector('canvas');
-        if (canvas && diamondPlacementHandler) {
-            canvas.removeEventListener('click', diamondPlacementHandler);
-            diamondPlacementHandler = null;
-        }
+        if (viewer3d) viewer3d.exitPlacementMode();
     }
 
     // ===================================================================
@@ -2016,28 +2039,14 @@ document.addEventListener("DOMContentLoaded", () => {
         diamondGlbPlaceBtn.style.background = 'linear-gradient(135deg, #ef4444 0%, #dc2626 100%)';
 
         diamondPlacementStatus.style.display = 'flex';
-        diamondPlacementText.textContent = 'Click on the jewelry to place diamond GLB…';
-        renderInfo.textContent = '💎 PLACEMENT MODE — Click on jewelry to place the diamond model';
+        diamondPlacementText.textContent = 'Hover any part — click to place the diamond model.';
+        renderInfo.textContent = '💎 PLACEMENT MODE — Hover a part, then click to place';
 
-        const canvas = threejsContainer.querySelector('canvas');
-        if (canvas) {
-            diamondPlacementHandler = (event) => {
-                event.stopPropagation();
-                event.preventDefault();
-
-                const diamondScale = parseFloat(diamondSizeSlider.value);
-                // Use placeDiamondGlbAtClick which loads the GLB at the click point
-                const result = viewer3d.placeDiamondAtClick(event, uploadedDiamondGlbUrl, diamondScale);
-
-                if (result.success) {
-                    diamondPlacementText.textContent = `✅ Diamond placed on "${result.partName}"!`;
-                    renderInfo.textContent = `💎 Diamond placed on "${result.partName}"`;
-                } else {
-                    diamondPlacementText.textContent = '⚠️ Click directly on the jewelry surface.';
-                }
-            };
-            canvas.addEventListener('click', diamondPlacementHandler);
-        }
+        wireDiamondPlacedCallback();
+        viewer3d.enterPlacementMode({
+            kind: 'glb',
+            url: uploadedDiamondGlbUrl,
+        });
     }
 
     function exitGlbDiamondPlacement() {
@@ -2052,13 +2061,117 @@ document.addEventListener("DOMContentLoaded", () => {
         diamondGlbPlaceBtn.style.background = '';
 
         diamondPlacementStatus.style.display = 'none';
+        if (diamondResizePanel) diamondResizePanel.style.display = 'none';
         renderInfo.textContent = '💎 Placement complete!';
 
-        const canvas = threejsContainer.querySelector('canvas');
-        if (canvas && diamondPlacementHandler) {
-            canvas.removeEventListener('click', diamondPlacementHandler);
-            diamondPlacementHandler = null;
-        }
+        if (viewer3d) viewer3d.exitPlacementMode();
+    }
+
+    /* Wire the post-placement callback once viewer3d exists; harmless to re-assign. */
+    function wireDiamondPlacedCallback() {
+        if (!viewer3d) return;
+        viewer3d.onDiamondPlaced = ({ partName }) => {
+            diamondPlacementText.textContent = `✅ Placed on "${partName}". Resize or recolor below.`;
+            renderInfo.textContent = `💎 Placed on "${partName}" — adjust size/color, click again, or finish.`;
+            if (!diamondResizePanel) return;
+            diamondResizePanel.style.display = 'flex';
+            diamondSizeSlider.value = '1.0';
+            diamondSizeValue.textContent = '1.00×';
+            // Clear the "active" indicator on swatches — fresh diamond uses default color
+            if (diamondColorSwatches) {
+                diamondColorSwatches.querySelectorAll('.diamond-swatch.is-active').forEach((el) => {
+                    el.classList.remove('is-active');
+                });
+            }
+            // Reset rotation sliders to 0 — newly placed diamond uses its base orientation
+            if (diamondRotateX) diamondRotateX.value = '0';
+            if (diamondRotateY) diamondRotateY.value = '0';
+            if (diamondRotateZ) diamondRotateZ.value = '0';
+            if (diamondRotateXValue) diamondRotateXValue.textContent = '0°';
+            if (diamondRotateYValue) diamondRotateYValue.textContent = '0°';
+            if (diamondRotateZValue) diamondRotateZValue.textContent = '0°';
+        };
+    }
+
+    /* Resize slider — controls the most recently placed diamond. */
+    if (diamondSizeSlider) {
+        diamondSizeSlider.addEventListener('input', () => {
+            const v = parseFloat(diamondSizeSlider.value);
+            diamondSizeValue.textContent = v.toFixed(2) + '×';
+            if (viewer3d) viewer3d.setDiamondScale(v);
+        });
+    }
+
+    if (diamondRemoveBtn) {
+        diamondRemoveBtn.addEventListener('click', () => {
+            if (!viewer3d) return;
+            viewer3d.removeActiveDiamond();
+            diamondResizePanel.style.display = 'none';
+            diamondPlacementText.textContent = 'Click on a part — or click into a gap to drop the diamond there.';
+        });
+    }
+
+    /* Color swatches — recolor the active diamond live. */
+    function applyDiamondColor(hex, sourceEl) {
+        if (!viewer3d) return;
+        viewer3d.setDiamondColor(hex);
+        if (!diamondColorSwatches) return;
+        diamondColorSwatches.querySelectorAll('.diamond-swatch').forEach((el) => {
+            el.classList.toggle('is-active', el === sourceEl);
+        });
+    }
+
+    if (diamondColorSwatches) {
+        diamondColorSwatches.querySelectorAll('button.diamond-swatch').forEach((btn) => {
+            btn.addEventListener('click', () => applyDiamondColor(btn.dataset.color, btn));
+        });
+    }
+
+    if (diamondColorCustom) {
+        diamondColorCustom.addEventListener('input', () => {
+            applyDiamondColor(diamondColorCustom.value, diamondColorCustom);
+        });
+    }
+
+    /* Rotation sliders — rotate the active diamond around its placement axes. */
+    function pushDiamondRotation() {
+        if (!viewer3d) return;
+        const x = diamondRotateX ? parseFloat(diamondRotateX.value) : 0;
+        const y = diamondRotateY ? parseFloat(diamondRotateY.value) : 0;
+        const z = diamondRotateZ ? parseFloat(diamondRotateZ.value) : 0;
+        if (diamondRotateXValue) diamondRotateXValue.textContent = `${Math.round(x)}°`;
+        if (diamondRotateYValue) diamondRotateYValue.textContent = `${Math.round(y)}°`;
+        if (diamondRotateZValue) diamondRotateZValue.textContent = `${Math.round(z)}°`;
+        viewer3d.setDiamondRotation(x, y, z);
+    }
+
+    [diamondRotateX, diamondRotateY, diamondRotateZ].forEach((el) => {
+        if (el) el.addEventListener('input', pushDiamondRotation);
+    });
+
+    if (diamondRotateReset) {
+        diamondRotateReset.addEventListener('click', () => {
+            if (diamondRotateX) diamondRotateX.value = '0';
+            if (diamondRotateY) diamondRotateY.value = '0';
+            if (diamondRotateZ) diamondRotateZ.value = '0';
+            pushDiamondRotation();
+        });
+    }
+
+    if (diamondDoneBtn) {
+        diamondDoneBtn.addEventListener('click', () => {
+            // Exit whichever placement mode is active
+            if (placeDiamondBtn && placeDiamondBtn.textContent.includes('Cancel')) {
+                exitDiamondPlacementMode();
+            } else if (diamondGlbPlaceBtn && diamondGlbPlaceBtn.textContent.trim() === 'Cancel') {
+                exitGlbDiamondPlacement();
+            } else {
+                if (viewer3d) viewer3d.exitPlacementMode();
+                diamondPlacementMode = false;
+                diamondPlacementStatus.style.display = 'none';
+                diamondResizePanel.style.display = 'none';
+            }
+        });
     }
 
     // --- Boot ---

@@ -610,6 +610,52 @@
                     <span id="diamond-placement-text">Click a part on the 3D model…</span>
                 </div>
 
+                <!-- Resize / Manage placed diamond -->
+                <div id="diamond-resize-panel" class="diamond-resize-panel" style="display:none;">
+                    <label for="diamond-size-slider">
+                        Diamond Size <span class="slider-value" id="diamond-size-value">1.00×</span>
+                    </label>
+                    <input type="range" id="diamond-size-slider" min="0.2" max="3.0" step="0.05" value="1.0">
+
+                    <div class="diamond-rotate-header">
+                        <span class="diamond-color-label">Rotation</span>
+                        <button id="diamond-rotate-reset" class="diamond-rotate-reset" type="button">Reset</button>
+                    </div>
+                    <div class="diamond-rotate-row">
+                        <span class="diamond-rotate-axis">X</span>
+                        <input type="range" id="diamond-rotate-x" min="-180" max="180" step="1" value="0">
+                        <span class="diamond-rotate-value" id="diamond-rotate-x-value">0°</span>
+                    </div>
+                    <div class="diamond-rotate-row">
+                        <span class="diamond-rotate-axis">Y</span>
+                        <input type="range" id="diamond-rotate-y" min="-180" max="180" step="1" value="0">
+                        <span class="diamond-rotate-value" id="diamond-rotate-y-value">0°</span>
+                    </div>
+                    <div class="diamond-rotate-row">
+                        <span class="diamond-rotate-axis">Z</span>
+                        <input type="range" id="diamond-rotate-z" min="-180" max="180" step="1" value="0">
+                        <span class="diamond-rotate-value" id="diamond-rotate-z-value">0°</span>
+                    </div>
+
+                    <label class="diamond-color-label">Diamond Color</label>
+                    <div id="diamond-color-swatches" class="diamond-color-swatches">
+                        <button class="diamond-swatch" data-color="#f0f0f5" style="background:#f0f0f5" title="White / Clear"></button>
+                        <button class="diamond-swatch" data-color="#e0115f" style="background:#e0115f" title="Ruby"></button>
+                        <button class="diamond-swatch" data-color="#0f52ba" style="background:#0f52ba" title="Sapphire"></button>
+                        <button class="diamond-swatch" data-color="#50c878" style="background:#50c878" title="Emerald"></button>
+                        <button class="diamond-swatch" data-color="#ffd700" style="background:#ffd700" title="Yellow"></button>
+                        <button class="diamond-swatch" data-color="#ff6b9d" style="background:#ff6b9d" title="Pink"></button>
+                        <button class="diamond-swatch" data-color="#9966cc" style="background:#9966cc" title="Amethyst"></button>
+                        <button class="diamond-swatch" data-color="#2c3e50" style="background:#2c3e50" title="Black"></button>
+                        <input type="color" id="diamond-color-custom" class="diamond-swatch diamond-swatch-custom" value="#ffffff" title="Custom">
+                    </div>
+
+                    <div class="diamond-resize-actions">
+                        <button id="diamond-remove-btn" class="btn-diamond-secondary">Remove</button>
+                        <button id="diamond-done-btn" class="btn-diamond-primary">Done</button>
+                    </div>
+                </div>
+
                 <div class="panel-divider" style="margin: 12px 0;"></div>
             </div>
 

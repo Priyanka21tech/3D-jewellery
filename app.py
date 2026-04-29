@@ -996,6 +996,66 @@ def api_upload_diamond_glb():
     })
 
 
+SEATS_CACHE_DIR = os.path.join(UPLOAD_STL_DIR, "seats")
+os.makedirs(SEATS_CACHE_DIR, exist_ok=True)
+
+
+def _resolve_stl(filename: str):
+    """Resolve a user-supplied STL name against the two valid roots, blocking
+    path traversal. Mirrors serve_stl()'s precedence: uploads first, presets second."""
+    if not filename:
+        return None
+    # Reject absolute paths and parent-dir hops.
+    if os.path.isabs(filename) or ".." in filename.replace("\\", "/").split("/"):
+        return None
+    for root in (UPLOAD_STL_DIR, IMAGES_DIR):
+        candidate = os.path.normpath(os.path.join(root, filename))
+        if not candidate.startswith(os.path.normpath(root) + os.sep) and candidate != os.path.normpath(root):
+            continue
+        if os.path.isfile(candidate):
+            return candidate
+    return None
+
+
+@app.route("/api/seats")
+def api_seats():
+    """Detect (or fetch cached) stone-seat anchors for an STL.
+
+    Result is cached at uploads_stl/seats/<base>.seats.json and reused as long
+    as the cache file is newer than the source STL. Returns a list of
+    {center, normal, radius, depth} entries in the STL's native coordinate space.
+    """
+    stl = request.args.get("stl", "")
+    stl_path = _resolve_stl(stl)
+    if not stl_path:
+        return jsonify({"error": "STL not found"}), 404
+
+    base = os.path.splitext(os.path.basename(stl_path))[0]
+    cache_path = os.path.join(SEATS_CACHE_DIR, f"{base}.seats.json")
+
+    if os.path.isfile(cache_path) and os.path.getmtime(cache_path) >= os.path.getmtime(stl_path):
+        try:
+            with open(cache_path, "r") as f:
+                return jsonify(json.load(f))
+        except (OSError, json.JSONDecodeError):
+            pass  # fall through and recompute
+
+    try:
+        from seat_detection import detect_stone_seats
+        seats = detect_stone_seats(stl_path)
+    except Exception as e:
+        print(f"[SEATS] Detection failed for {stl_path}: {e}")
+        return jsonify({"error": str(e), "seats": []}), 500
+
+    try:
+        with open(cache_path, "w") as f:
+            json.dump(seats, f)
+    except OSError as e:
+        print(f"[SEATS] Failed to cache {cache_path}: {e}")
+
+    return jsonify(seats)
+
+
 if __name__ == "__main__":
     app.run(debug=True, port=5000)
 

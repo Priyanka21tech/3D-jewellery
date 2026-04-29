@@ -3221,6 +3221,156 @@ input[type="color"]:hover::-webkit-color-swatch {
     color: #10b981;
 }
 
+/* Diamond Resize Panel — shown after a diamond is placed */
+.diamond-resize-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 12px;
+    margin-top: 8px;
+    border-radius: var(--radius-sm);
+    background: rgba(167, 139, 250, 0.08);
+    border: 1px solid rgba(167, 139, 250, 0.25);
+    animation: fadeInScale 0.3s ease-out;
+}
+
+.diamond-resize-panel label {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.72rem;
+    font-weight: 500;
+    color: rgba(255, 255, 255, 0.85);
+}
+
+.diamond-resize-panel input[type="range"] {
+    width: 100%;
+    accent-color: #a78bfa;
+}
+
+.diamond-resize-actions {
+    display: flex;
+    gap: 8px;
+}
+
+.btn-diamond-primary,
+.btn-diamond-secondary {
+    flex: 1;
+    padding: 6px 10px;
+    border: none;
+    border-radius: var(--radius-sm);
+    font-size: 0.72rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: filter 0.15s ease, transform 0.15s ease;
+}
+
+.btn-diamond-primary {
+    background: linear-gradient(135deg, #a78bfa 0%, #f472b6 100%);
+    color: #fff;
+}
+
+.btn-diamond-secondary {
+    background: rgba(239, 68, 68, 0.15);
+    color: #fca5a5;
+    border: 1px solid rgba(239, 68, 68, 0.35);
+}
+
+.btn-diamond-primary:hover,
+.btn-diamond-secondary:hover {
+    filter: brightness(1.1);
+    transform: translateY(-1px);
+}
+
+/* Diamond color swatches */
+.diamond-color-label {
+    margin-top: 4px;
+    font-size: 0.72rem;
+    font-weight: 500;
+    color: rgba(255, 255, 255, 0.85);
+}
+
+.diamond-color-swatches {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.diamond-swatch {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    border: 2px solid rgba(255, 255, 255, 0.3);
+    padding: 0;
+    cursor: pointer;
+    transition: transform 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
+    appearance: none;
+}
+
+.diamond-swatch:hover {
+    transform: scale(1.15);
+    border-color: rgba(255, 255, 255, 0.7);
+    box-shadow: 0 0 8px rgba(167, 139, 250, 0.5);
+}
+
+.diamond-swatch.is-active {
+    border-color: #fff;
+    box-shadow: 0 0 0 2px #a78bfa;
+}
+
+.diamond-swatch-custom {
+    background: linear-gradient(135deg, #f472b6 0%, #a78bfa 50%, #60a5fa 100%);
+}
+
+/* Diamond rotation controls */
+.diamond-rotate-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-top: 4px;
+}
+
+.diamond-rotate-reset {
+    padding: 2px 8px;
+    background: transparent;
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    border-radius: 4px;
+    color: rgba(255, 255, 255, 0.7);
+    font-size: 0.65rem;
+    cursor: pointer;
+    transition: background 0.12s ease, color 0.12s ease;
+}
+
+.diamond-rotate-reset:hover {
+    background: rgba(167, 139, 250, 0.15);
+    color: #fff;
+}
+
+.diamond-rotate-row {
+    display: grid;
+    grid-template-columns: 16px 1fr 38px;
+    align-items: center;
+    gap: 8px;
+}
+
+.diamond-rotate-axis {
+    font-size: 0.7rem;
+    font-weight: 600;
+    color: #a78bfa;
+    text-align: center;
+}
+
+.diamond-rotate-row input[type="range"] {
+    width: 100%;
+    accent-color: #a78bfa;
+}
+
+.diamond-rotate-value {
+    font-size: 0.65rem;
+    color: rgba(255, 255, 255, 0.65);
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
 /* Diamond OR Divider */
 .diamond-divider {
     display: flex;
