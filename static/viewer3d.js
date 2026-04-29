@@ -230,12 +230,16 @@ class Viewer3D {
     }
 
     _placementFromSeat(seatData) {
-        const point = new THREE.Vector3().fromArray(seatData.center);
+        // Prefer the rim_center (a point on the bowl's rim plane) over the
+        // cluster centroid (which sits at the bottom of the bowl). Older
+        // detections only return `center`; fall back gracefully.
+        const rim = Array.isArray(seatData.rim_center) ? seatData.rim_center : seatData.center;
+        const point = new THREE.Vector3().fromArray(rim);
         const normal = new THREE.Vector3().fromArray(seatData.normal).normalize();
-        // Mesh-derived normals can point either way along the seat axis. Prefer
-        // the camera-facing direction so the diamond's table is visible.
-        const toCam = this.camera.position.clone().sub(point);
-        if (normal.dot(toCam) < 0) normal.negate();
+        // The averaged vertex normal of a concave cluster already points out of
+        // the bowl (the direction the stone sits). Trust it — flipping to face
+        // the camera was wrong for multi-stone pieces where seats face every
+        // which way.
         return {
             point,
             normal,
@@ -288,7 +292,11 @@ class Viewer3D {
             const n = new THREE.Vector3().fromArray(s.normal).normalize();
             const q = new THREE.Quaternion().setFromUnitVectors(upZ, n);
             ring.quaternion.copy(q);
-            ring.position.set(s.center[0], s.center[1], s.center[2])
+            // Draw the marker at the rim plane (where the stone will sit), not the
+            // bowl-bottom centroid. Older detections without rim_center fall back
+            // to `center`.
+            const ringPos = Array.isArray(s.rim_center) ? s.rim_center : s.center;
+            ring.position.set(ringPos[0], ringPos[1], ringPos[2])
                 .add(n.clone().multiplyScalar(offset));
             ring.renderOrder = 1000;
             ring.visible = this.seatsVisible;

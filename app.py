@@ -1033,15 +1033,19 @@ def api_seats():
     base = os.path.splitext(os.path.basename(stl_path))[0]
     cache_path = os.path.join(SEATS_CACHE_DIR, f"{base}.seats.json")
 
+    from seat_detection import detect_stone_seats, SEAT_DETECTION_VERSION
+
     if os.path.isfile(cache_path) and os.path.getmtime(cache_path) >= os.path.getmtime(stl_path):
         try:
             with open(cache_path, "r") as f:
-                return jsonify(json.load(f))
+                cached = json.load(f)
+            if isinstance(cached, dict) and cached.get("version") == SEAT_DETECTION_VERSION:
+                return jsonify(cached.get("seats", []))
+            # Old-format or stale-version cache: recompute and overwrite.
         except (OSError, json.JSONDecodeError):
-            pass  # fall through and recompute
+            pass
 
     try:
-        from seat_detection import detect_stone_seats
         seats = detect_stone_seats(stl_path)
     except Exception as e:
         print(f"[SEATS] Detection failed for {stl_path}: {e}")
@@ -1049,7 +1053,7 @@ def api_seats():
 
     try:
         with open(cache_path, "w") as f:
-            json.dump(seats, f)
+            json.dump({"version": SEAT_DETECTION_VERSION, "seats": seats}, f)
     except OSError as e:
         print(f"[SEATS] Failed to cache {cache_path}: {e}")
 

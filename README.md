@@ -71,12 +71,11 @@ stl_to_png/
 │   └── *.stl
 ├── uploads_stl/                    # User-uploaded STL files
 │   └── J2.stl                      # Jhumka model
-├── blender_load_stl.py            # Blender integration (optional)
-├── blender_load_jhumka.py         # Advanced Blender script (optional)
-├── QUICK_START.md                 # Quick start guide
-├── INSTANT_COLOR_CHANGE.md        # Feature documentation
-├── IMPLEMENTATION_SUMMARY.md      # Technical details
-└── WORKFLOW_DIAGRAM.md            # Visual workflow
+├── blender_separate_jhumka.py      # Blender subprocess: split STL into parts
+├── blender_stl_to_glb.py           # Blender subprocess: convert STL → GLB
+├── seat_detection.py               # Stone-seat (socket) detection
+├── generate_diamonds.py            # Pre-render gallery diamond PNGs
+└── CLAUDE.md                       # Working notes for Claude Code
 ```
 
 ---
@@ -160,15 +159,9 @@ stl_to_png/
 
 ## 📖 Documentation
 
-### For Users:
-- **[QUICK_START.md](QUICK_START.md)** - Get started in 3 steps
-- **[INSTANT_COLOR_CHANGE.md](INSTANT_COLOR_CHANGE.md)** - Feature guide
-- **[WORKFLOW_DIAGRAM.md](WORKFLOW_DIAGRAM.md)** - Visual workflow
-
-### For Developers:
-- **[IMPLEMENTATION_SUMMARY.md](IMPLEMENTATION_SUMMARY.md)** - Technical details
-- **Code Comments**: Extensive inline documentation
-- **API Endpoints**: RESTful API documentation in app.py
+- **[CLAUDE.md](CLAUDE.md)** - Architecture overview and repo conventions
+- **Code Comments**: Inline documentation in `app.py`, `static/viewer3d.js`, `seat_detection.py`
+- **API Endpoints**: See the `## API Endpoints` section below
 
 ---
 

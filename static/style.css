@@ -3508,3 +3508,67 @@ input[type="color"]:hover::-webkit-color-swatch {
     border-color: #60a5fa;
     transform: translateY(-1px);
 }
+
+/* ---------- Detected Sockets Panel ---------- */
+.sockets-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 320px;
+    overflow-y: auto;
+}
+
+.socket-card {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    background: rgba(0, 212, 255, 0.04);
+    border: 1px solid rgba(0, 212, 255, 0.12);
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    transition: all var(--transition);
+    animation: fadeInScale 0.3s ease-out;
+}
+
+.socket-card:hover {
+    background: rgba(0, 212, 255, 0.1);
+    border-color: rgba(0, 212, 255, 0.35);
+    transform: translateX(3px);
+}
+
+.socket-card-icon {
+    font-size: 1.1rem;
+    flex-shrink: 0;
+}
+
+.socket-card-info {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    flex: 1;
+    min-width: 0;
+}
+
+.socket-card-name {
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--text-primary);
+}
+
+.socket-card-meta {
+    font-size: 0.65rem;
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+}
+
+.socket-card-status {
+    font-size: 0.68rem;
+    font-weight: 600;
+    color: var(--text-muted);
+    text-transform: capitalize;
+    flex-shrink: 0;
+    padding: 2px 8px;
+    background: rgba(255,255,255,0.04);
+    border-radius: 100px;
+}

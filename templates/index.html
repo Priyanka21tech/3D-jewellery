@@ -520,90 +520,86 @@
                 </div>
             </div>
 
-            <!-- ===== Diamond Studio — 3D Diamond Gallery ===== -->
-            <div id="diamond-studio" class="diamond-studio">
+            <!-- ===== Detected Sockets — Auto-detected stone positions ===== -->
+            <div id="sockets-panel" class="diamond-studio" style="display:none;">
                 <h2 class="panel-title">
-                    <span class="panel-icon">💎</span> Diamond Gallery
-                    <span class="diamond-3d-badge">3D</span>
+                    <span class="panel-icon">🔍</span> Detected Sockets
+                    <span id="sockets-count-badge" class="parts-count-badge">0</span>
                 </h2>
+                <p class="sockets-description" style="font-size:0.75rem;color:var(--text-muted,#888);margin:0 0 8px;">
+                    These positions were auto-detected as stone seats. Click one to place a stone.
+                </p>
 
-                <!-- Diamond Gallery Grid -->
-                <div id="diamond-gallery" class="diamond-gallery">
-                    <!-- Diamond cards will be injected by JS -->
-                    <div class="diamond-gallery-loading">
-                        <div class="spinner" style="width:24px;height:24px;"></div>
-                        <span>Loading diamonds…</span>
-                    </div>
+                <!-- Toggle seat markers visibility -->
+                <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;">
+                    <label class="socket-toggle-label" style="font-size:0.78rem;color:var(--text-secondary,#aaa);display:flex;align-items:center;gap:6px;cursor:pointer;">
+                        <input type="checkbox" id="show-seat-markers" checked style="accent-color:#00d4ff;">
+                        Show markers in 3D
+                    </label>
+                    <button id="fill-all-sockets-btn" class="btn-parts-action" style="font-size:0.7rem;padding:4px 10px;" title="Place stones in all sockets at once">
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 22 8.5 22 15.5 12 22 2 15.5 2 8.5 12 2"/></svg>
+                        Fill All
+                    </button>
                 </div>
 
-                <!-- OR Divider -->
-                <div class="diamond-divider">
-                    <span>OR</span>
+                <!-- Sockets list — cards injected by JS -->
+                <div id="sockets-list" class="sockets-list"></div>
+
+                <div class="panel-divider" style="margin: 12px 0;"></div>
+            </div>
+
+            <!-- ===== Stone Type Picker (shown when a socket is selected) ===== -->
+            <div id="stone-picker-panel" class="diamond-studio" style="display:none;">
+                <h2 class="panel-title">
+                    <span class="panel-icon">💎</span> Choose Stone Type
+                </h2>
+                <p id="stone-picker-label" style="font-size:0.75rem;color:var(--text-muted,#888);margin:0 0 8px;">
+                    Socket #1 — radius: 0.5mm
+                </p>
+
+                <!-- Stone type grid -->
+                <div id="stone-type-grid" class="stone-presets">
+                    <button class="stone-swatch" data-stone-type="diamond" title="Diamond">
+                        <div class="stone-gem" style="--gem-color: #B9F2FF; --gem-highlight: #FFFFFF;"></div>
+                        <span class="stone-name">Diamond</span>
+                    </button>
+                    <button class="stone-swatch" data-stone-type="ruby" title="Ruby">
+                        <div class="stone-gem" style="--gem-color: #E0115F; --gem-highlight: #FF6B9D;"></div>
+                        <span class="stone-name">Ruby</span>
+                    </button>
+                    <button class="stone-swatch" data-stone-type="sapphire" title="Sapphire">
+                        <div class="stone-gem" style="--gem-color: #0F52BA; --gem-highlight: #5B9BD5;"></div>
+                        <span class="stone-name">Sapphire</span>
+                    </button>
+                    <button class="stone-swatch" data-stone-type="emerald" title="Emerald">
+                        <div class="stone-gem" style="--gem-color: #046307; --gem-highlight: #50C878;"></div>
+                        <span class="stone-name">Emerald</span>
+                    </button>
+                    <button class="stone-swatch" data-stone-type="amethyst" title="Amethyst">
+                        <div class="stone-gem" style="--gem-color: #9966CC; --gem-highlight: #D4A0FF;"></div>
+                        <span class="stone-name">Amethyst</span>
+                    </button>
+                    <button class="stone-swatch" data-stone-type="topaz" title="Topaz">
+                        <div class="stone-gem" style="--gem-color: #FFC87C; --gem-highlight: #FFE4B5;"></div>
+                        <span class="stone-name">Topaz</span>
+                    </button>
+                    <button class="stone-swatch" data-stone-type="aquamarine" title="Aquamarine">
+                        <div class="stone-gem" style="--gem-color: #7FFFD4; --gem-highlight: #C1FFF0;"></div>
+                        <span class="stone-name">Aquamarine</span>
+                    </button>
+                    <button class="stone-swatch" data-stone-type="garnet" title="Garnet">
+                        <div class="stone-gem" style="--gem-color: #733635; --gem-highlight: #C04040;"></div>
+                        <span class="stone-name">Garnet</span>
+                    </button>
                 </div>
 
-                <!-- Upload GLB Diamond -->
-                <input type="file" id="diamond-glb-input" accept=".glb,.gltf" hidden>
-                <button id="diamond-glb-upload-btn" class="btn-diamond-upload">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                        stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4" />
-                        <polyline points="17 8 12 3 7 8" />
-                        <line x1="12" y1="3" x2="12" y2="15" />
-                    </svg>
-                    <span>Upload Diamond (.glb)</span>
-                </button>
+                <button id="stone-picker-cancel" class="btn-diamond-secondary" style="margin-top:10px;width:100%;">Cancel</button>
 
-                <!-- Uploaded GLB Diamond Preview -->
-                <div id="diamond-glb-preview" class="diamond-glb-preview" style="display:none;">
-                    <div class="diamond-glb-preview-header">
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                            <path d="M12 2L2 7l10 5 10-5-10-5z" />
-                            <path d="M2 17l10 5 10-5" />
-                            <path d="M2 12l10 5 10-5" />
-                        </svg>
-                        <span id="diamond-glb-name" class="diamond-glb-name">diamond.glb</span>
-                        <button id="diamond-glb-remove" class="diamond-glb-remove" title="Remove">✕</button>
-                    </div>
-                    <div class="diamond-glb-actions">
-                        <button id="diamond-glb-view-btn" class="btn-diamond-view-3d">
-                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                                <circle cx="12" cy="12" r="10" />
-                                <path d="M12 6v6l4 2" />
-                            </svg>
-                            <span>View in 3D</span>
-                        </button>
-                        <button id="diamond-glb-place-btn" class="btn-place-diamond">
-                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                                <path d="M12 2L2 7l10 5 10-5-10-5z" />
-                                <path d="M2 17l10 5 10-5" />
-                            </svg>
-                            <span>Place on Jewelry</span>
-                        </button>
-                    </div>
-                </div>
+                <div class="panel-divider" style="margin: 12px 0;"></div>
+            </div>
 
-                <!-- Selected Diamond Preview (shown when a gallery diamond is clicked) -->
-                <div id="diamond-preview" class="diamond-preview" style="display:none;">
-                    <div class="diamond-preview-image-wrap">
-                        <img id="diamond-preview-img" alt="Selected Diamond">
-                        <div class="diamond-preview-glow"></div>
-                    </div>
-                    <div class="diamond-preview-info">
-                        <span id="diamond-preview-label">Round Brilliant · Colorless</span>
-                    </div>
-                    <div class="diamond-preview-actions">
-                        <button id="place-diamond-btn" class="btn-place-diamond" title="Click a part on the 3D model to place the diamond">
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                                stroke-linecap="round" stroke-linejoin="round">
-                                <path d="M12 2L2 7l10 5 10-5-10-5z" />
-                                <path d="M2 17l10 5 10-5" />
-                                <path d="M2 12l10 5 10-5" />
-                            </svg>
-                            <span>Place on Jewelry</span>
-                        </button>
-                    </div>
-                </div>
-
+            <!-- ===== Diamond Placement Controls (resize/color/rotation) ===== -->
+            <div id="diamond-studio" class="diamond-studio">
                 <!-- Diamond Placement Status -->
                 <div id="diamond-placement-status" class="diamond-placement-status" style="display:none;">
                     <span class="diamond-placement-dot"></span>
@@ -613,7 +609,7 @@
                 <!-- Resize / Manage placed diamond -->
                 <div id="diamond-resize-panel" class="diamond-resize-panel" style="display:none;">
                     <label for="diamond-size-slider">
-                        Diamond Size <span class="slider-value" id="diamond-size-value">1.00×</span>
+                        Stone Size <span class="slider-value" id="diamond-size-value">1.00×</span>
                     </label>
                     <input type="range" id="diamond-size-slider" min="0.2" max="3.0" step="0.05" value="1.0">
 
@@ -637,7 +633,7 @@
                         <span class="diamond-rotate-value" id="diamond-rotate-z-value">0°</span>
                     </div>
 
-                    <label class="diamond-color-label">Diamond Color</label>
+                    <label class="diamond-color-label">Stone Color</label>
                     <div id="diamond-color-swatches" class="diamond-color-swatches">
                         <button class="diamond-swatch" data-color="#f0f0f5" style="background:#f0f0f5" title="White / Clear"></button>
                         <button class="diamond-swatch" data-color="#e0115f" style="background:#e0115f" title="Ruby"></button>
@@ -658,6 +654,16 @@
 
                 <div class="panel-divider" style="margin: 12px 0;"></div>
             </div>
+
+            <!-- Hidden elements needed by existing JS (kept for compatibility) -->
+            <div id="diamond-gallery" style="display:none;"></div>
+            <div id="diamond-preview" style="display:none;"><img id="diamond-preview-img" alt=""><span id="diamond-preview-label"></span></div>
+            <button id="place-diamond-btn" style="display:none;"></button>
+            <input type="file" id="diamond-glb-input" accept=".glb,.gltf" hidden>
+            <button id="diamond-glb-upload-btn" style="display:none;"></button>
+            <div id="diamond-glb-preview" style="display:none;"><span id="diamond-glb-name"></span><button id="diamond-glb-remove"></button></div>
+            <button id="diamond-glb-view-btn" style="display:none;"></button>
+            <button id="diamond-glb-place-btn" style="display:none;"></button>
 
             <!-- Reference Images (always visible) -->
             <div id="reference-section">
