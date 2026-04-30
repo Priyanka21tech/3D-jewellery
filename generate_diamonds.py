@@ -13,7 +13,11 @@ os.makedirs(OUTPUT_DIR, exist_ok=True)
 SIZE = 1024
 
 
-def make_brilliant(crown_h=0.35, pav_d=0.75, girdle_r=1.0, table_r=0.55, n=32):
+def make_brilliant(radius=1.0, n=32):
+    crown_h = 0.35 * radius
+    pav_d = 0.75 * radius
+    girdle_r = radius
+    table_r = 0.55 * radius
     """Round brilliant with many facets."""
     v, f = [], []
     v.append([0, -pav_d, 0])  # culet

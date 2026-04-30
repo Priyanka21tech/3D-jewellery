@@ -287,6 +287,145 @@ def list_presets():
 
 # ---------- Gemini Segmentation ----------
 
+@app.route("/detect_socket", methods=["POST"])
+def detect_socket():
+    """
+    Local-surface-patch detector — Blender edit-mode style.
+
+    Pipeline:
+      1. Pick the click's nearest mesh vertex as a seed.
+      2. BFS over `mesh.vertex_neighbors` from the seed, accepting verts
+         within an adaptive Euclidean radius (cheap geodesic proxy that
+         still respects mesh connectivity, so we don't bleed across gaps).
+      3. Patch centroid → seat center.
+      4. Mean vertex-normal of the patch → outward seat normal (works for
+         both convex bumps and concave sockets — concave bowls average
+         outwards just like rim caps do, because vertex normals already
+         encode the surface side).
+      5. Project patch verts onto the plane through (center, normal),
+         take the 80th-percentile distance → in-plane seat radius.
+      6. Min along-normal extent → seat depth (positive for a real socket).
+
+    The viewer centers the geometry at its bounding-box origin, so we
+    apply the same translation to the trimesh — otherwise `point` lives
+    in a different frame than the mesh and the seed pick is garbage.
+    """
+    data = request.json or {}
+    if "point" not in data:
+        return jsonify({"error": "Missing point"}), 400
+
+    point = np.asarray(data["point"], dtype=np.float64)
+    hint_normal = np.asarray(
+        data.get("normal", [0.0, 0.0, 1.0]), dtype=np.float64
+    )
+    stl_file = data.get("stl_file", "")
+    user_patch_radius = data.get("patch_radius")
+
+    stl_path = os.path.join(UPLOAD_STL_DIR, stl_file)
+    if not os.path.isfile(stl_path):
+        stl_path = os.path.join(IMAGES_DIR, stl_file)
+    if not os.path.isfile(stl_path):
+        return jsonify({"error": "STL file not found"}), 404
+
+    mesh = load_and_clean_mesh(stl_path)
+    mesh.apply_translation(-mesh.bounding_box.centroid)
+
+    if len(mesh.vertices) == 0:
+        return jsonify({"error": "Empty mesh"}), 400
+
+    diag = float(np.linalg.norm(mesh.extents))
+    if diag <= 0:
+        return jsonify({"error": "Degenerate mesh"}), 400
+
+    if user_patch_radius is None or float(user_patch_radius) <= 0:
+        # ~3% of the model diagonal is large enough to capture a solitaire
+        # seat and small enough to stay local on a busy filigree mesh.
+        patch_radius = diag * 0.03
+    else:
+        patch_radius = float(user_patch_radius)
+
+    verts = np.asarray(mesh.vertices, dtype=np.float64)
+    diffs = verts - point
+    d2 = np.einsum("ij,ij->i", diffs, diffs)
+    seed = int(np.argmin(d2))
+
+    adj = mesh.vertex_neighbors
+    seed_pos = verts[seed]
+    visited = np.zeros(len(verts), dtype=bool)
+    visited[seed] = True
+    patch = [seed]
+    stack = [seed]
+    r2 = patch_radius * patch_radius
+    while stack:
+        v = stack.pop()
+        for u in adj[v]:
+            u = int(u)
+            if visited[u]:
+                continue
+            offset = verts[u] - seed_pos
+            if float(offset @ offset) <= r2:
+                visited[u] = True
+                patch.append(u)
+                stack.append(u)
+
+    if len(patch) < 4:
+        # Fallback: pure Euclidean neighborhood when the seed sits on a
+        # tiny disconnected sliver and BFS can't gather enough verts.
+        idx = np.where(d2 <= r2)[0]
+        if len(idx) < 4:
+            return jsonify({"error": "Patch too small"}), 400
+        patch = idx.tolist()
+
+    patch_idx = np.asarray(patch, dtype=np.int64)
+    patch_verts = verts[patch_idx]
+    patch_vnormals = np.asarray(mesh.vertex_normals, dtype=np.float64)[patch_idx]
+
+    center = patch_verts.mean(axis=0)
+    avg_n = patch_vnormals.mean(axis=0)
+    nl = float(np.linalg.norm(avg_n))
+    if nl < 1e-8:
+        # Patch normals cancel out (rare — happens on saddle points). Fall
+        # back to the smallest-eigenvector of the covariance matrix, i.e.
+        # the best-fit plane normal of the patch.
+        cov = np.cov((patch_verts - center).T)
+        try:
+            _, evecs = np.linalg.eigh(cov)
+            avg_n = evecs[:, 0]
+        except np.linalg.LinAlgError:
+            avg_n = hint_normal
+        nl = float(np.linalg.norm(avg_n))
+        if nl < 1e-8:
+            avg_n = np.array([0.0, 0.0, 1.0])
+            nl = 1.0
+    normal = avg_n / nl
+
+    hn = float(np.linalg.norm(hint_normal))
+    if hn > 1e-8 and float(normal @ (hint_normal / hn)) < 0:
+        normal = -normal
+
+    offsets = patch_verts - center
+    along_n = offsets @ normal
+    in_plane = offsets - np.outer(along_n, normal)
+    rim_dists = np.linalg.norm(in_plane, axis=1)
+    if rim_dists.size == 0 or float(rim_dists.max()) < 1e-9:
+        return jsonify({"error": "Patch has no rim extent"}), 400
+    radius = float(np.quantile(rim_dists, 0.8))
+    if radius < 1e-9:
+        radius = float(rim_dists.max())
+
+    depth = float(-along_n.min()) if along_n.size else 0.0
+
+    return jsonify({
+        "center": center.tolist(),
+        "normal": normal.tolist(),
+        "radius": radius,
+        "depth": max(0.0, depth),
+        "patch_size": int(len(patch_idx)),
+    })
+
+
+# ---------- Gemini Segmentation ----------
+
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
 
 @app.route("/api/segment", methods=["POST"])

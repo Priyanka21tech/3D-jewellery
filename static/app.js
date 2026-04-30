@@ -292,165 +292,8 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     }
 
-    // Fetch pre-detected stone-seat anchors for an STL, apply them to the
-    // viewer, and populate the Detected Sockets panel in the UI.
-    async function fetchAndApplySeats(stlFile) {
-        if (!stlFile || !viewer3d) return;
-        const socketsPanel = document.getElementById('sockets-panel');
-        const socketsList = document.getElementById('sockets-list');
-        const socketsCountBadge = document.getElementById('sockets-count-badge');
-        try {
-            const res = await fetch(`/api/seats?stl=${encodeURIComponent(stlFile)}`);
-            if (!res.ok) { console.warn(`[Seats] /api/seats returned ${res.status}`); return; }
-            const seats = await res.json();
-            if (!Array.isArray(seats) || seats.length === 0) {
-                if (socketsPanel) socketsPanel.style.display = 'none';
-                return;
-            }
-            viewer3d.loadSeats(seats);
-            viewer3d.setSeatsVisible(true);
-            console.log(`[Seats] Loaded ${seats.length} seat(s) for ${stlFile}`);
-
-            // Populate sockets panel
-            if (!socketsPanel || !socketsList) return;
-            socketsPanel.style.display = 'block';
-            socketsList.innerHTML = '';
-            socketsCountBadge.textContent = seats.length;
-            detectedSeats = seats;
-
-            seats.forEach((seat, idx) => {
-                const card = document.createElement('div');
-                card.className = 'socket-card';
-                card.dataset.seatIndex = idx;
-                const r = seat.radius ? seat.radius.toFixed(2) : '?';
-                const d = seat.depth ? seat.depth.toFixed(2) : '?';
-                card.innerHTML = `
-                    <div class="socket-card-icon">💎</div>
-                    <div class="socket-card-info">
-                        <span class="socket-card-name">Socket #${idx + 1}</span>
-                        <span class="socket-card-meta">r: ${r} · d: ${d} · ${seat.vertex_count || 0} verts</span>
-                    </div>
-                    <span class="socket-card-status" id="socket-status-${idx}">empty</span>
-                `;
-                card.addEventListener('click', () => selectSocketForPlacement(idx));
-                card.addEventListener('mouseenter', () => {
-                    if (viewer3d && viewer3d.seatMarkers[idx]) {
-                        viewer3d.seatMarkers[idx].material.opacity = 0.95;
-                        viewer3d.seatMarkers[idx].material.color.setHex(0x66f0ff);
-                        viewer3d.seatMarkers[idx].scale.setScalar(1.18);
-                    }
-                });
-                card.addEventListener('mouseleave', () => {
-                    if (viewer3d && viewer3d.seatMarkers[idx]) {
-                        viewer3d.seatMarkers[idx].material.opacity = 0.55;
-                        viewer3d.seatMarkers[idx].material.color.setHex(0x00d4ff);
-                        viewer3d.seatMarkers[idx].scale.setScalar(1.0);
-                    }
-                });
-                socketsList.appendChild(card);
-            });
-
-            renderInfo.textContent = `🔍 Found ${seats.length} stone socket(s) — click one to place a stone!`;
-        } catch (err) {
-            console.warn('[Seats] Failed to load:', err);
-        }
-    }
-
     // --- Socket placement state ---
-    let detectedSeats = [];
-    let selectedSocketIndex = null;
-
-    // Stone type → color mapping for auto-coloring placed stones
-    const STONE_COLORS = {
-        diamond: '#f0f0f5', ruby: '#e0115f', sapphire: '#0f52ba',
-        emerald: '#50c878', amethyst: '#9966cc', topaz: '#ffd700',
-        aquamarine: '#7fffd4', garnet: '#733635',
-    };
-
-    function selectSocketForPlacement(idx) {
-        selectedSocketIndex = idx;
-        const seat = detectedSeats[idx];
-        if (!seat) return;
-        const stonePickerPanel = document.getElementById('stone-picker-panel');
-        const stonePickerLabel = document.getElementById('stone-picker-label');
-        if (stonePickerPanel) {
-            stonePickerPanel.style.display = 'block';
-            stonePickerLabel.textContent = `Socket #${idx + 1} — radius: ${seat.radius?.toFixed(2) || '?'}`;
-        }
-        // Highlight the socket in 3D
-        if (viewer3d && viewer3d.seatMarkers[idx]) {
-            viewer3d.seatMarkers[idx].material.opacity = 0.95;
-            viewer3d.seatMarkers[idx].material.color.setHex(0xffaa00);
-            viewer3d.seatMarkers[idx].scale.setScalar(1.3);
-        }
-        renderInfo.textContent = `💎 Select a stone type for Socket #${idx + 1}`;
-    }
-
-    function placeStoneInSocket(seatIndex, stoneType) {
-        if (!viewer3d || seatIndex == null || !detectedSeats[seatIndex]) return;
-        const seat = detectedSeats[seatIndex];
-        const placement = viewer3d._placementFromSeat(seat);
-        viewer3d._handlePlacementClick(placement);
-        // Apply stone color
-        const hex = STONE_COLORS[stoneType] || '#f0f0f5';
-        setTimeout(() => { if (viewer3d.activeDiamond) viewer3d.setDiamondColor(hex); }, 50);
-        // Update socket card status
-        const statusEl = document.getElementById(`socket-status-${seatIndex}`);
-        if (statusEl) { statusEl.textContent = stoneType; statusEl.style.color = '#50c878'; }
-        // Hide stone picker, show resize panel
-        const stonePickerPanel = document.getElementById('stone-picker-panel');
-        if (stonePickerPanel) stonePickerPanel.style.display = 'none';
-        const diamondResizePanel = document.getElementById('diamond-resize-panel');
-        if (diamondResizePanel) diamondResizePanel.style.display = 'flex';
-        // Reset sliders
-        const diamondSizeSlider = document.getElementById('diamond-size-slider');
-        const diamondSizeValue = document.getElementById('diamond-size-value');
-        if (diamondSizeSlider) { diamondSizeSlider.value = '1.0'; diamondSizeValue.textContent = '1.00×'; }
-        renderInfo.textContent = `✅ Placed ${stoneType} in Socket #${seatIndex + 1} — adjust size/color below`;
-        selectedSocketIndex = null;
-    }
-
-    // Wire up stone type picker buttons
-    document.addEventListener('click', (e) => {
-        const btn = e.target.closest('[data-stone-type]');
-        if (!btn || selectedSocketIndex == null) return;
-        placeStoneInSocket(selectedSocketIndex, btn.dataset.stoneType);
-    });
-
-    // Cancel stone picker
-    const stonePickerCancel = document.getElementById('stone-picker-cancel');
-    if (stonePickerCancel) {
-        stonePickerCancel.addEventListener('click', () => {
-            document.getElementById('stone-picker-panel').style.display = 'none';
-            // Un-highlight the socket
-            if (viewer3d && selectedSocketIndex != null && viewer3d.seatMarkers[selectedSocketIndex]) {
-                viewer3d.seatMarkers[selectedSocketIndex].material.opacity = 0.55;
-                viewer3d.seatMarkers[selectedSocketIndex].material.color.setHex(0x00d4ff);
-                viewer3d.seatMarkers[selectedSocketIndex].scale.setScalar(1.0);
-            }
-            selectedSocketIndex = null;
-        });
-    }
-
-    // Toggle seat marker visibility
-    const showSeatMarkersCheckbox = document.getElementById('show-seat-markers');
-    if (showSeatMarkersCheckbox) {
-        showSeatMarkersCheckbox.addEventListener('change', () => {
-            if (viewer3d) viewer3d.setSeatsVisible(showSeatMarkersCheckbox.checked);
-        });
-    }
-
-    // Fill All Sockets button
-    const fillAllBtn = document.getElementById('fill-all-sockets-btn');
-    if (fillAllBtn) {
-        fillAllBtn.addEventListener('click', () => {
-            if (!viewer3d || detectedSeats.length === 0) return;
-            detectedSeats.forEach((seat, idx) => {
-                placeStoneInSocket(idx, 'diamond');
-            });
-            renderInfo.textContent = `✅ Placed diamonds in all ${detectedSeats.length} sockets!`;
-        });
-    }
+    // (Deprecated: Auto-detection replaced with manual click logic in viewer3d.js)
 
     // ===================================================================
     //  BLENDER SEPARATION
@@ -854,10 +697,8 @@ document.addEventListener("DOMContentLoaded", () => {
             // Apply size from slider
             viewer3d.setScale(parseFloat(sizeSlider.value) / 100);
 
-            // Pre-detected stone-seat anchors so users can snap diamonds into the
-            // exact sockets in the geometry. Markers stay hidden until the user
-            // enters diamond placement mode.
-            fetchAndApplySeats(stlFile);
+            // Set current STL file for click detection
+            window.currentStlFile = stlFile;
 
             switchTo3D();
 

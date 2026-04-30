@@ -183,23 +183,7 @@ class Viewer3D {
             if (Math.sqrt(dx * dx + dy * dy) > 5) return;
 
             if (this.placementMode) {
-                // Click priority in placement mode:
-                //   1. A pre-detected seat marker (perfect snap)
-                //   2. A part surface       (intersection-based placement)
-                //   3. A gap with no seat   (rim detection / nearest-part fallback)
-                const seatMarker = this._raycastSeats(event);
-                if (seatMarker) {
-                    this._handlePlacementClick(this._placementFromSeat(seatMarker.userData.seatData));
-                    return;
-                }
-                const intersects = this._raycastParts(event);
-                let placement;
-                if (intersects.length > 0) {
-                    placement = this._placementFromIntersection(intersects[0]);
-                } else {
-                    placement = this._placementFromGap(event);
-                }
-                if (placement) this._handlePlacementClick(placement);
+                this._handlePlacementMouseUp(event);
                 return;
             }
 
@@ -1354,38 +1338,86 @@ class Viewer3D {
         return geometry;
     }
 
-    placeStoneAtSeat(seat, stoneType, scene) {
-        const geometry = this.createDiamondGeometry(seat.radius * 2);
-        const material = createStoneMaterial(stoneType);
-        const stone = new THREE.Mesh(geometry, material);
+    /* ========== Click → Local Patch → Seat → Stone ==========
+     * Click-routing for placement mode. Order of preference:
+     *   1. Click landed on a pre-detected seat marker (/api/seats) →
+     *      snap to that, perfect fit.
+     *   2. Click hits a part → ask the server to compute a local
+     *      surface patch (Blender edit-mode style) and use that
+     *      patch's center/normal/radius as the seat. If the server
+     *      call fails, fall back to the face-normal alone.
+     *   3. Click landed in a gap → rim-ray detection.
+     *
+     * In every case we end up calling _handlePlacementClick(placement),
+     * which routes to _placeParametricDiamond or _placeGlbDiamond and
+     * runs _positionDiamond — the single code path that orients along
+     * the seat normal and inset-fits the stone into the surface.
+     */
+    _handlePlacementMouseUp(event) {
+        // 1. Pre-detected seat under cursor wins.
+        const seatMarker = this._raycastSeats(event);
+        if (seatMarker && seatMarker.userData.seatData) {
+            this._setHoveredSeat(seatMarker);
+            this._handlePlacementClick(this._placementFromSeat(seatMarker.userData.seatData));
+            return;
+        }
 
-        // ✅ Position (rim center preferred)
-        const rc = seat.rim_center || seat.center;
-        stone.position.set(rc[0], rc[1], rc[2]);
+        // 2. Raycast against the parts.
+        const intersects = this._raycastParts(event);
+        if (intersects.length === 0) {
+            const gap = this._placementFromGap(event);
+            if (gap) this._handlePlacementClick(gap);
+            return;
+        }
 
-        // ✅ Rotation (align with normal)
-        const normal = new THREE.Vector3(
-            seat.normal[0],
-            seat.normal[1],
-            seat.normal[2]
-        ).normalize();
+        const hit = intersects[0];
+        const fallback = this._placementFromIntersection(hit);
 
-        const up = new THREE.Vector3(0, 1, 0);
-        const quat = new THREE.Quaternion().setFromUnitVectors(up, normal);
-        stone.setRotationFromQuaternion(quat);
+        const stlFile = window.currentStlFile || '';
+        if (!stlFile) {
+            // No STL identifier (e.g. GLB-only model) — use the face normal directly.
+            this._handlePlacementClick(fallback);
+            return;
+        }
 
-        // ✅ Scale (tight fit)
-        const s = seat.radius * 1.6;
-        stone.scale.set(s, s * 0.55, s);
-
-        stone.userData.isDiamond = true;
-        stone.userData.kind = 'seat';
-
-        scene.add(stone);
-        return stone;
+        const seedNormal = fallback.normal;
+        fetch('/detect_socket', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                point: [hit.point.x, hit.point.y, hit.point.z],
+                normal: [seedNormal.x, seedNormal.y, seedNormal.z],
+                stl_file: stlFile,
+                patch_radius: this.meshRadius * 0.06,
+            }),
+        })
+            .then((res) => res.ok ? res.json() : null)
+            .then((seat) => {
+                if (!seat || seat.error) {
+                    if (seat && seat.error) console.warn('[Viewer3D] /detect_socket:', seat.error);
+                    this._handlePlacementClick(fallback);
+                    return;
+                }
+                const center = new THREE.Vector3().fromArray(seat.center);
+                const normal = new THREE.Vector3().fromArray(seat.normal).normalize();
+                // Server flips toward the face-normal hint, but double-check
+                // against the camera so the diamond's table never points away.
+                const toCam = this.camera.position.clone().sub(center);
+                if (normal.dot(toCam) < 0) normal.negate();
+                this._handlePlacementClick({
+                    point: center,
+                    normal,
+                    partName: `${fallback.partName} (seat)`,
+                    radius: seat.radius,
+                    depth: seat.depth,
+                    seat: true,
+                });
+            })
+            .catch((err) => {
+                console.error('[Viewer3D] Seat detection failed, using face normal:', err);
+                this._handlePlacementClick(fallback);
+            });
     }
-
-
 
     /* ========== Placement Mode (entered from app.js) ========== */
     enterPlacementMode(source) {
@@ -1561,33 +1593,13 @@ class Viewer3D {
         return { point: bestPoint, normal, partName, seat: false };
     }
 
-    /* Internal — invoked by _setupClickHandler when in placement mode */
+    /* Build a stone at a placement {point, normal, radius?, seat?} via the
+     * standard parametric/GLB pipeline. _positionDiamond reads opts.seat and,
+     * when true, drops the diamond's girdle plane onto the rim and lets the
+     * pavilion sit inside the seat — i.e. proper alignment + fit. */
     _handlePlacementClick(placement) {
         const { point, normal, partName, radius, seat } = placement;
 
-        // 🔥 NEW: if clicked on detected seat → PERFECT FIT
-        if (seat && this.hoveredSeat && this.hoveredSeat.userData.seatData) {
-            const seatData = this.hoveredSeat.userData.seatData;
-
-            const stone = this.placeStoneAtSeat(
-                seatData,
-                "diamond",
-                this.scene
-            );
-
-            this.activeDiamond = stone;
-
-            if (this.onDiamondPlaced) {
-                this.onDiamondPlaced({
-                    mesh: stone,
-                    partName: partName,
-                    baseScale: 1,
-                });
-            }
-            return;
-        }
-
-        // ⚙️ Existing fallback (DO NOT TOUCH)
         const opts = { targetRadius: radius || null, seat: !!seat };
 
         const placeAndNotify = (placedRoot) => {
