@@ -1339,19 +1339,28 @@ class Viewer3D {
     }
 
     /* ========== Click → Local Patch → Seat → Stone ==========
-     * Click-routing for placement mode. Order of preference:
+     * Click-routing for placement mode. Goal: every click within reason
+     * places a stone — surface clicks AND gap/hole clicks. Order of
+     * preference:
      *   1. Click landed on a pre-detected seat marker (/api/seats) →
      *      snap to that, perfect fit.
-     *   2. Click hits a part → ask the server to compute a local
-     *      surface patch (Blender edit-mode style) and use that
-     *      patch's center/normal/radius as the seat. If the server
-     *      call fails, fall back to the face-normal alone.
-     *   3. Click landed in a gap → rim-ray detection.
+     *   2. Click hits a part → seed = ray-hit point + face normal.
+     *   3. Click missed every part → try rim-ray detection first; if
+     *      that fails, seed = closest-point-on-ray-to-any-part. The
+     *      seed is treated as a "gap click" (seat: true) because the
+     *      user clicked into empty space inside the model.
      *
-     * In every case we end up calling _handlePlacementClick(placement),
-     * which routes to _placeParametricDiamond or _placeGlbDiamond and
-     * runs _positionDiamond — the single code path that orients along
-     * the seat normal and inset-fits the stone into the surface.
+     * In cases 2 and 3 we then ALWAYS send the seed to /detect_socket
+     * for server-side patch refinement (Blender edit-mode style). The
+     * server picks the nearest mesh vertex, walks the surface to
+     * gather a small patch, and returns center+normal+radius+depth.
+     * This is what makes hole clicks "snap" to the rim of the gap
+     * even when client-side rim ray detection couldn't find one.
+     *
+     * Everything funnels into _handlePlacementClick(placement), which
+     * runs _placeParametricDiamond / _placeGlbDiamond + _positionDiamond
+     * — the single code path that orients the stone along the seat
+     * normal and drops its girdle plane onto the rim.
      */
     _handlePlacementMouseUp(event) {
         // 1. Pre-detected seat under cursor wins.
@@ -1362,31 +1371,44 @@ class Viewer3D {
             return;
         }
 
-        // 2. Raycast against the parts.
+        // 2. Build a seed placement from the click.
+        let seed;
+        let seedKind;  // 'surface' | 'rim' | 'gap'
         const intersects = this._raycastParts(event);
-        if (intersects.length === 0) {
-            const gap = this._placementFromGap(event);
-            if (gap) this._handlePlacementClick(gap);
-            return;
+        if (intersects.length > 0) {
+            seed = this._placementFromIntersection(intersects[0]);
+            seedKind = 'surface';
+        } else {
+            // Click missed every part — could be a hole/gap or background.
+            const rim = this._placementFromRim(event);
+            if (rim) {
+                // Rim detection succeeded — already a complete seat. Skip
+                // the server round-trip for this happy path.
+                this._handlePlacementClick(rim);
+                return;
+            }
+            // Rim detection couldn't find enough metal around the click.
+            // Fall back to the closest-point-on-ray-to-any-part approximation
+            // and let the server's patch detector turn it into a seat.
+            seed = this._placementFromGap(event);
+            if (!seed) return;  // nothing to anchor against
+            seed.seat = true;   // gap click → treat as seat by default
+            seedKind = 'gap';
         }
 
-        const hit = intersects[0];
-        const fallback = this._placementFromIntersection(hit);
-
+        // 3. Try server-side patch refinement.
         const stlFile = window.currentStlFile || '';
         if (!stlFile) {
-            // No STL identifier (e.g. GLB-only model) — use the face normal directly.
-            this._handlePlacementClick(fallback);
+            this._handlePlacementClick(seed);
             return;
         }
 
-        const seedNormal = fallback.normal;
         fetch('/detect_socket', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-                point: [hit.point.x, hit.point.y, hit.point.z],
-                normal: [seedNormal.x, seedNormal.y, seedNormal.z],
+                point: [seed.point.x, seed.point.y, seed.point.z],
+                normal: [seed.normal.x, seed.normal.y, seed.normal.z],
                 stl_file: stlFile,
                 patch_radius: this.meshRadius * 0.06,
             }),
@@ -1395,7 +1417,7 @@ class Viewer3D {
             .then((seat) => {
                 if (!seat || seat.error) {
                     if (seat && seat.error) console.warn('[Viewer3D] /detect_socket:', seat.error);
-                    this._handlePlacementClick(fallback);
+                    this._handlePlacementClick(seed);
                     return;
                 }
                 const center = new THREE.Vector3().fromArray(seat.center);
@@ -1407,15 +1429,15 @@ class Viewer3D {
                 this._handlePlacementClick({
                     point: center,
                     normal,
-                    partName: `${fallback.partName} (seat)`,
+                    partName: `${seed.partName} (${seedKind === 'gap' ? 'gap seat' : 'seat'})`,
                     radius: seat.radius,
                     depth: seat.depth,
                     seat: true,
                 });
             })
             .catch((err) => {
-                console.error('[Viewer3D] Seat detection failed, using face normal:', err);
-                this._handlePlacementClick(fallback);
+                console.error('[Viewer3D] Seat detection failed, using seed:', err);
+                this._handlePlacementClick(seed);
             });
     }
 
